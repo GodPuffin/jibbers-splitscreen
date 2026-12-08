@@ -762,3 +762,29 @@ Testing on my own, keyboard-free: Joyosa Park, player 2 joined by probe `join`, 
 - **Patching every `RagdollController`/`BaseRagdollController` method** (the first `kickwatch`) crashed the game within seconds. Before that, one call failed in Il2CppInterop's trampoline: `fcu` shares its code with a method the game calls without an object (null `this`), and the failed call doesn't run. `kickwatch` now patches only `fek`.
 
 **Changes on this PC:** updated `BepInEx\plugins\JibbersSplitscreen\JibbersSplitscreen.dll`; the game restarted several times (two crashes from probes, above).
+
+## A second camera on the CUSTOMIZE screen (`Mode.cs`, `Session.cs`)
+
+**Report.** The user played splitscreen, went back to the main menu and opened CUSTOMIZE: the screen split in two, with a second view of the rider.
+
+**Cause.** Splitscreen mode stayed on after the game went back to the main menu, and the CUSTOMIZE screen is a scene of its own (`Customize`) with a rider (`SkiCharacter(Clone)`) and a follow camera, like a map. `Session.TryStart` found them and started a session there ("can't find the game's speed and spawn point HUD", "player 1's spawner has no marker canvas"), and the user's gamepad button joined player 2, whose camera took half the screen. The same happened without playing first: PLAY > SPLITSCREEN, BACK, CUSTOMIZE.
+
+**The game's scenes** (probe `scenes`): main menu `MainMenu` (#2), loading `LoadingScreen` (#5), a map `Main` (#3, loaded on its own), CUSTOMIZE `Customize` (#4); also `Controls`, `Startup` and `Server` in the build. The phone (pause) menu has no CUSTOMIZE; it's only on the main menu.
+
+**Fix.**
+- `Session.TryStart` doesn't start while a scene that isn't a map is loaded (`Mode.MenuScene`: `MainMenu`, `Customize`, `Controls`, `Startup`, `LoadingScreen`, `Server`). The log says "not starting splitscreen in the game's Customize scene: it isn't a map" once per scene (not for the main menu or the loading screen).
+- Splitscreen mode goes off when the main menu comes back after a session ran ("splitscreen mode off: back at the main menu"). PLAY > SPLITSCREEN turns it on again.
+- A running session ends if `MainMenu`, `Customize` or `Controls` loads ("the game opened its … scene").
+
+**Tests** (probes only):
+- Before the fix (installed build): PLAY > SPLITSCREEN, BACK, CUSTOMIZE started a session in `Customize`; a test player joined, and the screen showed two views of the rider.
+- With the fix: the same steps logged "not starting splitscreen in the game's Customize scene", with no session and one camera; a test join did nothing.
+- From CUSTOMIZE's BACK TO MENU, then PLAY > SPLITSCREEN > Joyosa Park: the session started and player 2 joined as before.
+- From the map back to the main menu (probe `tomenu`): "splitscreen mode off: back at the main menu", the session ended, and CUSTOMIZE stayed one view. PLAY > SPLITSCREEN again started splitscreen with player 2.
+- No errors or exceptions in the log.
+
+**Probes added:** `scenes` (loaded scenes, menus and cameras, each time they change), `allbuttons` (every button and window, active or not), `clickany` (clicks a button by name even when hidden), `openphone` (opens the phone menu through its pause handler), `winmethods` (UIWindow, SimpleWindow and PhoneMenu methods), `xrefqan` (what the phone's Back To Menu calls), `tomenu` (loads `MainMenu` the way Back To Menu ends).
+
+**Seen on the way:**
+- Clicking the phone's BACK TO MENU from a probe (its handler `PhoneMenu.qan`, with the phone opened by `openphone`) did nothing. The handler calls `Phone.egc`, `AudioManager.gdy` and then `SceneManager.LoadScene`; something before the load returns early when the phone wasn't opened by a real pause. `tomenu` loads `MainMenu` directly instead.
+- The map select stays open (a popup) when you back out of the PLAY menu with BACK.
