@@ -1,0 +1,5 @@
+# Files are kept with LF line endings; shell scripts must stay LF for bash.
+* text=auto eol=lf
+*.jpg binary
+*.png binary
+*.dll binary

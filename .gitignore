@@ -1,0 +1,20 @@
+# Build output
+bin/
+obj/
+*.dll
+*.pdb
+
+# Probe output and dumps (they come from the game's code)
+probe/build/*-out.txt
+probe/build/*.txt
+
+# Local only: screenshots with personal desktop details, early research notes, scratch
+evidence/
+local/
+
+# Editors and OS
+.vs/
+.vscode/
+*.user
+Thumbs.db
+desktop.ini
