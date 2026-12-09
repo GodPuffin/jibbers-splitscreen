@@ -1,5 +1,8 @@
 # Jibbers Splitscreen
 
+> **Note:** this mod is vibecoded. An AI coding assistant (Claude) wrote nearly all of the code and notes, and a person
+> tested it in the game. Expect rough edges.
+
 Local splitscreen for [Jibbers](https://store.steampowered.com/app/4314170/), for up to four players on one PC. It's a
 [BepInEx 6](https://github.com/BepInEx/BepInEx) (IL2CPP) plugin. It adds **SPLITSCREEN** to the PLAY menu, and players join
 during a game by pressing a button on a gamepad.
@@ -13,6 +16,8 @@ during a game by pressing a button on a gamepad.
 - **Per-player respawn**: holding Start respawns only that player. Other riders keep their physics state, welds and grab anchors.
 - **Spawn drone per player** (D-pad up) to pick a spawn marker.
 - **Shared world per rider**: ski friction, powder, and props such as rails and trees work for every rider, not only player 1.
+- **Lifts, lights and prompts per rider** (play-tested except the lights): chairlift and T-bar seats near each player; lifts that show and run near any player, and lights that turn on near any player, not only near player 1; grab prompts that face each player's camera with their own buttons; the skis on/off menu and the lift seat prompt (sit down, get off, POV) in each player's part of the screen, with that player's buttons.
+- **Rumble per player** (not play-tested yet): each gamepad rumbles for its own rider. A gamepad that disconnects goes back to its player when a button on it (or on any free gamepad) is pressed.
 - **Offline only**: it runs only in a singleplayer game started from PLAY > SPLITSCREEN. SINGLEPLAYER, MULTIPLAYER and TUTORIAL play exactly as without the mod.
 
 ## Install
@@ -73,8 +78,12 @@ The scripts find the game in Steam's default library. Set `JIBBERS_DIR` if it's 
 ## Status and limits
 
 Working and play-tested with two gamepads on Jibbers build 27195833. Known limits:
+- It is written for that build. Game updates rename the code the mod uses: the log warns at load when the build differs, and parts may stop working until the mod is rebuilt and checked.
 - The pause menu, phone and spawn-point UI stay player 1's.
 - A contact between two riders reaches only one rider's friction pass in that step.
+- Each kind of lift has a small pool of seats, which the players share equally. With more players than a kind has seats, someone gets none.
+- Every camera shows every player's grab prompt, each turned toward its own player.
+- The game keeps only the nearest few of some lights on. In splitscreen the players share that number, so fewer of those may be on around each player.
 - Multiplayer and splitscreen don't mix: the mod stays off in online games.
 
 ## Disclaimer

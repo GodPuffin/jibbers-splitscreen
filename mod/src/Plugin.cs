@@ -6,7 +6,12 @@
 //
 // Il2CppInterop's class injection crashes on this Unity build (see docs/NOTES.md), so the plugin defines no IL2CPP classes:
 // everything runs from Harmony patches on game methods.
+//
+// Each game update renames the obfuscated code. At load the plugin reads the game's build from Steam's app manifest and
+// warns when it isn't the build the mod was written for (GameBuild).
 using System;
+using System.IO;
+using System.Text.RegularExpressions;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -21,6 +26,8 @@ namespace JibbersSplitscreen
     {
         public const string Guid = "jibbers.splitscreen";
         public const string Version = "0.2.0";
+        // The Steam build of Jibbers whose obfuscated names this mod uses (docs/NOTES.md).
+        public const string GameBuild = "27195833";
 
         internal static ManualLogSource L;
         internal static Harmony Patcher;
@@ -53,8 +60,30 @@ namespace JibbersSplitscreen
                 "How far apart, in metres, joining players appear, and how far a player is moved if two end up inside each other.");
             TraceJoin = Config.Bind("Debug", "TraceJoin", false,
                 "Log where player 1's rider is, frame by frame, while a player joins or leaves.");
+            CheckGameBuild();
             Hooks.Install();
             Log.LogInfo($"Jibbers Splitscreen {Version} loaded. Pick PLAY > SPLITSCREEN, then press a button on a gamepad to join.");
+        }
+
+        // Steam keeps the installed build in steamappsppmanifest_4314170.acf, two folders above the game's own.
+        static void CheckGameBuild()
+        {
+            try
+            {
+                var manifest = Path.GetFullPath(Path.Combine(Paths.GameRootPath, "..", "..", "appmanifest_4314170.acf"));
+                if (!File.Exists(manifest))
+                {
+                    L.LogInfo($"can't find Steam's app manifest ({manifest}), so can't tell whether this is game build {GameBuild}, the one this mod was written for");
+                    return;
+                }
+                var m = Regex.Match(File.ReadAllText(manifest), @"""buildid""\s+""(\d+)""");
+                if (!m.Success) { L.LogInfo($"Steam's app manifest has no build id, so can't tell whether this is game build {GameBuild}"); return; }
+                var build = m.Groups[1].Value;
+                if (build == GameBuild) L.LogInfo($"game build {build}, the one this mod was written for");
+                else L.LogWarning($"this is game build {build}, but this mod was written for build {GameBuild}. Each game update renames its code, "
+                    + "so parts of splitscreen may not work: the warnings below say which. docs/NOTES.md says how the mod finds what it needs.");
+            }
+            catch (Exception e) { L.LogInfo("couldn't read the game's build from Steam: " + e.Message); }
         }
     }
 
@@ -90,6 +119,10 @@ namespace JibbersSplitscreen
             SharedProps.Install();
             SharedSnow.Install();
             SharedAudio.Install();
+            Lifts.Install();
+            Lights.Install();
+            Prompts.Install();
+            Rumbles.Install();
         }
 
         // RagdollController's reset (fek in build 27195833), which a respawn runs to wipe MuJoCo's state and pose that

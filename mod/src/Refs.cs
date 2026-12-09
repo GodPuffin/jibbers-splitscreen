@@ -142,6 +142,29 @@ namespace JibbersSplitscreen
             catch { return IntPtr.Zero; }
         }
 
+        // Where an instance field of a generated property sits in its object, or -1: for reading it raw every frame.
+        internal static int InstanceOffset(PropertyInfo p)
+        {
+            if (p?.GetMethod == null || p.GetMethod.IsStatic) return -1;
+            try
+            {
+                var f = Il2CppInteropUtils.GetIl2CppFieldInfoPointerFieldForGeneratedFieldAccessor(p.GetMethod);
+                var field = f == null ? IntPtr.Zero : (IntPtr)f.GetValue(null);
+                return field == IntPtr.Zero ? -1 : (int)IL2CPP.il2cpp_field_get_offset(field);
+            }
+            catch { return -1; }
+        }
+
+        internal static unsafe IntPtr ReadRef(Il2CppObjectBase o, int offset) => *(IntPtr*)((byte*)o.Pointer + offset);
+
+        // Writes an object reference into an instance field through IL2CPP's write barrier, as Il2CppInterop's generated
+        // setters do, but without a wrapper for the value. The caller keeps `value` alive some other way.
+        internal static void WriteRef(Il2CppObjectBase o, int offset, IntPtr value)
+        {
+            var p = o.Pointer;
+            IL2CPP.il2cpp_gc_wbarrier_set_field(p, p + offset, value);
+        }
+
         internal static unsafe IntPtr ReadStatic(IntPtr field)
         {
             IntPtr v = IntPtr.Zero;

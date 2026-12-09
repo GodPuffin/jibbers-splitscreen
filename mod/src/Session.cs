@@ -88,8 +88,9 @@ namespace JibbersSplitscreen
                 if (Has(k) && (!Alive(riders[k].Root) || !Alive(riders[k].Cam))) { End($"player {k + 1}'s rider or camera is gone"); return; }
 
             Keys();
+            Controllers.Frame();
             var pad = Controllers.PressedFreePad();
-            if (pad != null) RequestJoin(pad, $"a button on '{pad.name}'");
+            if (pad != null && !Controllers.Reclaim(pad)) RequestJoin(pad, $"a button on '{pad.name}'");
             if (op == Op.None && joins.Count > 0) Join(joins.Dequeue());
 
             statics.Adopt();
@@ -101,6 +102,8 @@ namespace JibbersSplitscreen
             Cloth.Frame();
             Drones.Frame();
             Hud.Frame();
+            Prompts.Frame();
+            Rumbles.Frame();
             Menus.Frame();
         }
 
@@ -580,6 +583,7 @@ namespace JibbersSplitscreen
             statics = RiderStatics.Begin(Refs.GameTypesOn(r0.Root), r0.Root, typeof(FollowCam), typeof(Manager));
             InputRouter.Begin(r0.Root, cam0, statics);
             Controllers.Begin();
+            Rumbles.Begin();
             FindManager();
             op = Op.None;
             joins.Clear();
@@ -598,6 +602,8 @@ namespace JibbersSplitscreen
             try { SharedFriction.Reset(); } catch (Exception e) { Plugin.L.LogError(e); }
             try { Menus.End(); } catch (Exception e) { Plugin.L.LogError(e); }
             try { Hud.End(); } catch (Exception e) { Plugin.L.LogError(e); }
+            try { Prompts.End(); } catch (Exception e) { Plugin.L.LogError(e); }
+            try { Lifts.End(); } catch (Exception e) { Plugin.L.LogError(e); }
             for (int k = Max - 1; k >= 1; k--)
             {
                 var r = riders[k];
@@ -612,6 +618,7 @@ namespace JibbersSplitscreen
             try { Drones.End(); } catch (Exception e) { Plugin.L.LogError(e); }
             try { statics?.End(); } catch (Exception e) { Plugin.L.LogError(e); }
             try { InputRouter.End(); } catch (Exception e) { Plugin.L.LogError(e); }
+            try { Rumbles.End(); } catch (Exception e) { Plugin.L.LogError(e); }
             try { Controllers.End(); } catch (Exception e) { Plugin.L.LogError(e); }
             try
             {
@@ -724,6 +731,7 @@ namespace JibbersSplitscreen
             FindResetHandlers(r);
             Drones.Join(k, r0, r, statics);
             if (opPad != null) Controllers.Assign(k, opPad);
+            Rumbles.Join(k);
             r.Joined = true;
             op = Op.None;
             ApplyLayout();
@@ -741,6 +749,7 @@ namespace JibbersSplitscreen
             Menus.Close(k);
             Hud.Remove(k);
             Controllers.Release(k);
+            Rumbles.Leave(k);
             Cloth.Leave(k);
             Drones.Leave(k);
             DestroyCamera(r);
@@ -799,6 +808,7 @@ namespace JibbersSplitscreen
         {
             var r = riders[k];
             if (r == null) return;
+            Prompts.Leave(k);
             statics?.Apply(k);
             try
             {
@@ -856,8 +866,8 @@ namespace JibbersSplitscreen
 
         // ---------------------------------------------------------------- helpers
 
-        // The game adds some parts to the local player's rider after spawning it (grabbing, pole and ski carrying, the
-        // knockout camera: Grabber, in and kb in build 27195833), so they aren't on the prefab. A joined rider gets
+        // The game adds some parts to the local player's rider after spawning it (grabbing, pole and ski carrying, lift
+        // seats: Grabber, in and kb in build 27195833), so they aren't on the prefab. A joined rider gets
         // fresh copies in the same order. They set themselves up in Awake and Start; Awake runs here, while player 1's
         // singletons are cleared, so the new parts register as the new rider's.
         static List<string> AddMissingParts(Transform from, Transform to)
@@ -936,17 +946,26 @@ namespace JibbersSplitscreen
         }
 
         // The screen rect each rider is drawn in, by rider index (Rect zero for an absent rider), and the empty ones.
+        // Several parts ask every frame; the answer is kept until the riders shown or the layout setting change, so
+        // callers must not change what they get.
         internal static (Rect[] byRider, List<Rect> empty) Screens()
         {
+            int mask = Plugin.TopBottom.Value ? 1 << Max : 0;
+            for (int k = 0; k < Max; k++) if (k == 0 ? riders[0] != null : Has(k)) mask |= 1 << k;
+            if (screens.byRider != null && mask == screensMask) return screens;
             var shown = new List<int>();
-            for (int k = 0; k < Max; k++) if (k == 0 ? riders[0] != null : Has(k)) shown.Add(k);
+            for (int k = 0; k < Max; k++) if ((mask & (1 << k)) != 0) shown.Add(k);
             var rects = Layout(shown.Count);
             var byRider = new Rect[Max];
             for (int i = 0; i < shown.Count; i++) byRider[shown[i]] = rects[i];
             var empty = new List<Rect>();
             for (int i = shown.Count; i < rects.Length; i++) empty.Add(rects[i]);
-            return (byRider, empty);
+            screensMask = mask;
+            return screens = (byRider, empty);
         }
+
+        static (Rect[] byRider, List<Rect> empty) screens;
+        static int screensMask;
 
         static void ApplyLayout()
         {

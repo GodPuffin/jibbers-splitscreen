@@ -788,3 +788,228 @@ Testing on my own, keyboard-free: Joyosa Park, player 2 joined by probe `join`, 
 **Seen on the way:**
 - Clicking the phone's BACK TO MENU from a probe (its handler `PhoneMenu.qan`, with the phone opened by `openphone`) did nothing. The handler calls `Phone.egc`, `AudioManager.gdy` and then `SceneManager.LoadScene`; something before the load returns early when the phone wasn't opened by a real pause. `tomenu` loads `MainMenu` directly instead.
 - The map select stays open (a popup) when you back out of the PLAY menu with BACK.
+
+## Lifts, grab prompts and the skis menu per player (session 7; built, not yet tested in the game)
+
+**Report.** Joined players couldn't sit on chairlifts or T-bars, their grab prompt showed the wrong button, and the menu for taking skis off and putting them on didn't appear in their part of the screen.
+
+All of this was found by reading the game's code (disassembly with the scratchpad tools, no game running). Nothing in this section has run in the game yet.
+
+**Lift seats (`Lifts.cs`).**
+- A lift carrier (`PooledGrabTarget`) can only be grabbed or sat on while it holds a "shadow": a MuJoCo body from a small static pool per kind of carrier (`PooledGrabTarget+iq`: GameObject `xwl`, `MjMocapBody` `xwm`, geoms `xwn`, carrier `xwo`, `xwp`). The active rigs are a second pool (`+ip`).
+- `LiftLine.Update` calls `PooledGrabTarget.ett()` a few times a second. That calls `etu(string kind, List<iq> pool, Vector3 centre)` once per kind, with the centre taken from `Manager.bbbt` ("the rider"), which outside rider code is player 1.
+- `etu` keeps the active, matching carriers nearest the centre, up to `pool.Count`. It releases (`etv`) the pool's shadows on other carriers, then gives free shadows (`etr`, `SetParent`, `GrabTarget.ero`) to the kept carriers whose shadow field (`+0xB8`) is empty. Because of that check, two calls with separate pools never put two shadows on one carrier.
+- Fix: a prefix on `etu` (found as the one static `void (string, List<>, Vector3)` on `PooledGrabTarget`) runs only in a splitscreen game.
+  - It splits the pool into one list per rider. Each shadow stays with the rider nearest its carrier, up to an equal share, and the rest fill the riders that are short.
+  - It then calls `etu` once per rider, with that rider's list and centre: player 1's centre moved by the rider's offset from player 1.
+- Log: "lifts: PooledGrabTarget.etu hands out lift seats; …", then "lift seats '<kind>': N shadows shared between M players (player 1: a, player 2: b)" once per kind and player count.
+
+**Lift chairs standing still (`Lifts.cs`).**
+- `LiftLine.Update` pauses the carriers farther than `vjq` (float at `0x108`, set by `cmj`) from `vjt`, player 1's FollowCam. A distance of 0 or less means "no limit".
+- Fix: while a joined player's camera is within `vjq` + 30 m of the straight line between a line's stations, that line's `Update` runs with `vjq` at 0. A finalizer puts the old distance back, unless the update set one of its own.
+- Log: "lifts: lift lines near a joined player keep their chairs moving (pause distance vjq at 0x108)", and "a joined player is near a lift line: …" once.
+
+**Grab prompt (`Prompts.cs`).**
+- `Grabber.Update` makes a `WorldPrompt` (`Grabber.xvv`) at the scene root.
+- `WorldPrompt.Start` sets its one Transform field `befx` to the camera from the game's registry. Start runs outside rider code, so that is player 1's camera. `LateUpdate` turns and scales the prompt toward `befx`.
+- `lyv(int)` (WorldPrompt's one `void(Int32)`) sets the glyph's (`UnityUIPlayerControllerElementGlyph`) player id. The game never calls it in singleplayer.
+- Fix: each frame, a joined rider's prompt gets `befx` = that rider's camera. Each rider's prompt gets `lyv(its Rewired player)` once per prompt and player.
+  - When a rider leaves or the session ends, the prompt faces player 1's camera again.
+  - Both fields are read raw at their offsets (`Refs.InstanceOffset`), so this makes no wrappers each frame.
+- Log: "player N's grab prompt faces their own camera (it faced player 1's)", "player N's grab prompt shows Rewired player P's controls".
+
+**Button glyphs in texts (`Prompts.cs`).**
+- `bxo.sbs(string, string, string)` (the input class's only static string(3×string)) builds `<rewiredElement playerId=0 actionName="…">` tags. The skis menu (`ble.oqo`) and the knockout camera (`kb.Update`, `kb.hlc`) use it.
+- Fix: a postfix rewrites the tag to the rider's Rewired player when it runs in a rider's code (`InputRouter.Current`).
+- Log: "prompts: bxo.sbs builds button glyph tags; …", then "button glyphs in player N's texts show Rewired player P's controls".
+
+**Skis menu (`Prompts.cs`).**
+- `in.Update` makes the menu (`ble`) with `ble.oqp(in.transform, …)`. Its text comes from `UIManager.qwz(Transform, string)`, which makes a new screen-space-overlay canvas under the rider. The `ble` object is a sibling of that text.
+- `ble.oqm` shows and hides the menu through `transform.parent.gameObject`, and `in.OnDestroy` destroys that parent.
+- Fix: the menu's field is found among player 1's parts as the one holding a MonoBehaviour type with static `Shape`, `Text` and `Stretch` (expected `in.xta`). The search runs every 3 s until the part is there.
+  - Once someone has joined, each rider's canvas contents go into a frame ("Splitscreen view (Pn)").
+  - The frame covers the rider's part of the screen at the full screen's layout size, scaled down 0.7 (halves) or 0.6 (quarters) like the trick announcer.
+  - The game now shows and hides the frame, and the canvas stays active. If the game destroys the frame, the empty canvas goes too.
+  - At the end of a session the contents go back on their canvas.
+- Log: "prompts: in.xta is a rider's skis menu (ble); …", "player N's skis menu sits in their part of the screen".
+
+**Code review fixes (same session):**
+- If wrapping a menu fails partway, it is undone and not tried again for that menu (it would have made a new frame object every frame).
+- The empty canvas left when the game destroys a framed menu is destroyed.
+- The glyph hook is tried again in the first session if the input class wasn't found at load.
+- `Session.Screens()` is cached until the riders shown or the layout setting change (it ran 3 to 4 times a frame, with 4 allocations each).
+- `Drones.Frame` reuses the canvas it already looked up.
+- The per-frame drone scan in `Drones.Frame` stays. A slower scan would let a new drone's first frames run as player 1.
+
+**Known limits:**
+- Each kind of lift has a few shadows. With more players than shadows, someone can't ride that kind. The active-rig pool (`+ip`) may also limit how many players ride at once.
+- Every camera sees every rider's prompt, each turned toward its own rider.
+- Other texts that rider code puts on new overlay canvases through `UIManager.qwz` (the knockout camera's hints, `RagdollSpawner`) aren't moved into the rider's part of the screen.
+
+**Needs a local test** (`mod\build.ps1` with the game closed, then `probe\build\restart.ps1` and `bash probe/build/nav.sh`, or play with gamepads):
+1. The log at load has the "lifts:" and "prompts:" lines above, with no warnings from `Lifts`/`Prompts`.
+2. With player 2 away from player 1, player 2 rides to a chairlift and a T-bar: the grab prompt faces player 2's camera and shows player 2's button, and the seat can be grabbed and sat on. The log has "lift seats '…': … shared between 2 players". `probe\build\run.ps1 liftseats` lists each shadow's carrier and its distance to each rider.
+3. The chairs near player 2 move while player 1 is far away.
+4. Player 2 opens the skis on/off menu: it appears in player 2's half, with player 2's buttons. Player 1's still appears in player 1's half.
+5. Leave player 2 (F10), then end the session (back to the menu). Player 1's skis menu and prompt still work, and the log has no exceptions.
+
+## Things that may break later (session 7, from reading the game's code; 1-3 fixed in the next section, the rest unchanged)
+
+Found by listing the game's callers of `Camera.main`, the types that hold a camera or a rider, and every bus event handler outside the rider (scratchpad xref tools, no game running). Probes `followers` and `liftseats` check them in the game (both only read).
+
+1. **Rumble goes to whichever gamepad was used last.** (Fixed in the next section, differently from the idea below.)
+   - `Rumble` is one object (`Rumble.bdor`). Every rider's code queues vibration through its static `lce(Pulse, float, bool)` and `lcf(Vibration, float)`: crashes, landings, rails (`RagdollController`, `SegmentSki`, `Pole`, `CustomContactFriction.hbe`, `RagdollPart`).
+   - Each frame `Rumble.Update` takes `ReInput.controllers.GetLastActiveController()`. If that is a gamepad that can vibrate, it becomes `bdoy` (`+0x48`) and `lcc` stops the one before it. The read is not through the game's `Player[]`, so `InputRouter` doesn't route it.
+   - Result in splitscreen: all players' rumble goes to the pad last touched, and it jumps between pads as players move their sticks. With the keyboard last, nothing rumbles.
+   - Fix idea: while `Rumble.Update` runs, make the last active controller player 1's pad (a prefix and postfix setting a flag, and a prefix on Rewired's `ControllerHelper.GetLastActiveController`). Skip `lce`/`lcf` from a joined rider's code (`InputRouter.Current > 0`). Then vibrate that rider's own pad directly with `Joystick.SetVibration(motor, level, duration)`.
+2. **A gamepad that disconnects and comes back joins as a new player.** (Fixed in the next section.)
+   - `Controllers` keeps each rider's joystick id and turns Rewired's auto-assign off. Nothing watches for disconnects.
+   - A pad that comes back is a joystick no player owns, so pressing a button on it adds a new player. The old rider stays without a controller until removed with F10. Player 1's pad does the same.
+   - Fix idea: poll instead of Rewired's connect events, which need a delegate conversion and so Il2CppInterop class injection, which crashes this game.
+     - Every half second, check that each rider's joystick is still in `ReInput.controllers.Joysticks`.
+     - A rider whose pad is gone waits for it. Its hardware id (`Joystick.hardwareIdentifier` or `deviceInstanceGuid`) is remembered.
+     - A free pad with that id, or the first free pad pressed while someone waits, goes back to that rider.
+3. **A game update renames the obfuscated members.** (The load-time warning is in; the compiled-in names are still compiled in.)
+   - Steam's `appmanifest_4314170.acf` says `buildid 27195833`. Steam updates the game on its own.
+   - Most members are found by signature and log a warning when missing. The mod also uses some by name, compiled in:
+     - `RagdollSpawner.yrf`, `yrd`, `yrk` and `yrc`, and `znv` (Drones);
+     - `ee` and `xyi` (Gear);
+     - `TerrainPainter.wet` (SharedSnow).
+   - Others it finds by string: `vjq`, `hbb`, `doh`, `evw`, `irx`, `bjkd`, and SharedFriction's and SharedProps' field names.
+   - After an update BepInEx regenerates the interop assemblies, and the mod has to be rebuilt against them. A compiled-in name that no longer exists then throws when its method first runs. `Plugin.Run` ends the session on such an error, and turns splitscreen off after 5 errors: safe, but unusable, and the log doesn't say why.
+   - Fix idea: at load, read `buildid` from the app manifest. When it isn't 27195833, log one line that the mod was written for build 27195833 and parts may not work. Later: find the compiled-in names by signature too.
+4. **Missions follow player 1 and hear every player's crashes** (only if the map has them; `followers` shows `qz`).
+   - The mission system (`qz`: phase `bbfx`, rider `bbgc`, camera `bbgk`, ghosts, demo recording) isn't part of a rider, so its handlers aren't wrapped.
+   - `ixl(KnockoutEvent)` and `ixm(RespawnEvent)` both call `ixk`, which ends or marks the attempt. `ixn(TrickPerformedEvent)` counts tricks. So a joined player's crash, respawn or trick counts in player 1's mission.
+   - Fix idea: a prefix on those three that skips events raised in a joined rider's code (`InputRouter.Current > 0`).
+5. **Terrain scatter is drawn only around player 1** (visual).
+   - `byj` (per terrain: `entries` of mesh and material, `drawRadius`) draws its instances with `Graphics.DrawMeshInstanced` (no camera, so in every view). It picks them within `drawRadius` of `Camera.main`, which is player 1's (joined cameras are untagged).
+   - A joined player far from player 1 sees bare terrain around them, and player 1's scatter in the distance.
+   - Fix idea: run its draw (`sju`, from `byj.Update`) once more per joined camera, with that camera's position. That needs `Camera.main` answered differently during the call, or the method's position source found.
+6. **Sky, background and level of detail follow player 1's camera** (visual, likely minor).
+   - `EnvironmentManager.hqb` (from `Update`) puts `Camera.main`'s position into a material vector (background mountains).
+   - The sky (`byh`: `addCameraHeight`, `volumeTrigger`) reads `Camera.main` in several methods.
+   - `MTAssets.UltimateLODSystem.UltimateLevelOfDetail.OnRenderObject` picks detail by `Camera.main`. It's in the build; `followers` says whether the map uses it.
+7. **Replays in splitscreen are untested and probably break.**
+   - `EnterReplayEvent`, `ExitReplayEvent` and `LoadReplayClipEvent` reach every rider's handlers: `RagdollController.ffl`/`ffm`/`ffk`, `BaseRagdollController.ewh`/`ewj`, `FollowCam.gkl`/`gkm`, `SegmentSki.ele`.
+   - `LoadReplayClipEvent` can't be wrapped (see "Bugs fixed", the 1–8-byte struct parameter), so a joined rider would load player 1's clip.
+   - Fix idea: end the splitscreen session on `EnterReplayEvent`, or test it first.
+8. **Smaller:**
+   - The GPU particles (`GpuParticles`, snowfall and spray) draw for every camera (camera argument null). Where they spawn may still follow player 1's camera; not checked.
+   - The on-screen input display (`InputButtonVisualizer`, `InputStickVisualizer`) shows player 1's rider.
+   - Time scale (slow motion, `Manager.Update` → `Time.timeScale`) is player 1's button and slows everyone.
+
+**Not a problem:**
+- `GpuParticles` draw for every camera.
+- `TerrainPainter` is covered by SharedSnow.
+- `StaticColliderPool` is covered by SharedProps.
+- `CustomContactFriction`'s reset lambda (`__c.ham` → `hay`) is also what a rider's own reset (`fek`) runs.
+
+## Rumble per player, gamepad reconnects and the build check (session 7, continued; built, not yet tested in the game)
+
+Fixes for issues 1-3 above. Built with `mod\build.ps1 -NoInstall`; not installed and not run in the game.
+
+**Rumble per player** (`Rumbles.cs`).
+- What the game does (build 27195833, read from the disassembly):
+  - `Rumble.Create()` makes a GameObject with a `Rumble`, puts it in the static `Rumble.bdor`, and loads its settings into `bdox` (`+0x40`, `RumbleSettings`, `Resources.Load`).
+  - `Start` only subscribes: three settings callbacks (`lcg(string)`, `lch(float)`, `lci(bool)`, through `pp`) and `lcj(RagdollResetFinishedEvent)` on the bus (`buv.qzx`). `OnDestroy` stops its pad (`lcc(null)`) and unsubscribes. Neither touches `bdor`.
+  - The requests `lce(Pulse, float, bool)` and `lcf(Vibration, float)` are static. Outside the physics step they call `bdor.Accept`. Inside it, `lcf` queues into the static `bdos` (drained by `Rumble+__c.lby`, which calls `lcf` again), and `lce` defers through `Rumble+bay` closures that call `lce` again. Either way the request lands on whatever `bdor` is when it's played: player 1's.
+  - Callers of `lce`: `RagdollController` (and its nested `ji`/`jh`), `RagdollPoser`, `RagdollPart`, `SegmentSki`, `Pole`, `CustomContactFriction.hbe`, `UICursor`. Of `lcf`: `CustomContactFriction.hbe` (skids, carves, grinds).
+  - Rewired's `ReInput.ControllerHelper` has three `GetLastActiveController`: `()`, `(ControllerType)` and a generic `<T>()`. Looking it up by name and no parameters is ambiguous, so the mod picks the non-generic one returning `Controller`. Its other callers: `qa.LateUpdate`, `ss` (5 methods), `NetManager.Update`, `MainMenu`; a few calls a frame.
+- What the mod does during a splitscreen game:
+  - Each joined player gets a copy: a new GameObject `Splitscreen rumble (P2)` with a `Rumble` whose `bdox` is the game's settings object. Its `Start` subscribes it to the game's rumble options like the original.
+  - Prefix and finalizer on `Rumble.Update` note whose Rumble is updating. A prefix on `GetLastActiveController()` answers with that player's pad (`Controllers.PadFor`, null for a player without one) while one is.
+  - Prefixes on `lce` and `lcf`: a request from a joined rider's code (`InputRouter.Current > 0`, main thread) is held. Once a frame, `Rumbles.Frame` plays them with `bdor` set raw to the rider's copy, then puts the game's back. Continuous vibrations are kept at their strongest per frame, as `Accept` does.
+  - Player 1's requests, and ones from no rider's code (menus), take the game's path to the game's Rumble, which now plays on player 1's pad only. A player 1 on the keyboard gets no rumble on anyone's pad.
+- Things to watch for in the test:
+  - Every Rumble listens to `RagdollResetFinishedEvent`. A respawn may quiet every player's rumble for `respawnQuietTime`, not only the respawning player's.
+  - `Rumble.Update` has a branch for `bdpb` (`+0x52`, set by `lci(bool)`, one of the game's settings) that looks up a text object. If that setting is on, the copies may throw there every frame (an exception from `Rumble.Update` in the log).
+
+**Gamepad reconnects** (`Controllers.cs`).
+- Rewired takes a disconnected joystick off its player. With auto-assign off (the mod turns it off), it gives it to no one when it comes back, and `PressedFreePad` saw a free pad.
+- Every 0.25 s `Controllers.Frame` checks that each rider's joystick id is still on its Rewired player (not merely connected: a pad that reconnects between two checks is off the player either way). If not, the rider waits for a pad.
+- `Controllers.Reclaim(pad)` runs before `RequestJoin`. A free pad pressed while someone waits goes to the rider it belonged to (same `hardwareIdentifier` and `deviceInstanceGuid`), else to the rider who has waited longest. It joins as a new player only when no one waits.
+- No Rewired events: subscribing needs a delegate conversion, which is class injection.
+
+**Build check** (`Plugin.cs`). At load the plugin reads `buildid` from `steamapps\appmanifest_4314170.acf` (two folders above `Paths.GameRootPath`) and compares it with `Plugin.GameBuild` (27195833). The same build logs one info line; another logs a warning that names both builds. The check only reads the file.
+
+**Checked offline** (interop assemblies, no game): `Rumble` has one static `Rumble` field (`bdor`) and one `RumbleSettings` field (`bdox`). There's one static `void (Pulse, float, bool)` (`lce`) and one `void (Vibration, float)` (`lcf`). The manifest regex reads 27195833.
+
+**Needs a local test:**
+1. Close the game, run `mod\build.ps1`, start the game, PLAY > SPLITSCREEN, join a second gamepad.
+2. The log has `game build 27195833, the one this mod was written for` and `rumble: each player's gamepad rumbles for their own rider (Rumble.bdor, settings bdox, requests lce and lcf)`. After the join: `rumble: player 2 has their own copy of the game's Rumble, playing on their own gamepad`.
+3. Player 2 crashes or lands hard: only player 2's pad rumbles. Same for player 1. Player 2 skids or carves: player 2's pad. Pressing buttons on one pad must not move the other's rumble to it.
+4. Turn rumble off in the game's options: neither pad rumbles.
+5. Turn player 2's pad off or unplug it. The log has `player 2's gamepad ('…') disconnected; …`. Turn it back on and press a button: `controllers: '…' -> player 2` and `player 2 has their gamepad back`, with no new player. Then try a different free pad while player 2's is off: it goes to player 2.
+6. Watch for exceptions from `Rumble.Update` and for everyone's rumble going quiet when one player respawns.
+
+## Third play test: lifts, lights and lift prompts (session 8; play-tested except the lights)
+
+**Report** (two Xbox 360 pads; player 1 on keyboard and mouse, Joyosa Park):
+- Player 2 couldn't see a lift until player 1 came closer.
+- The prompts to sit down, get off and switch POV on a chairlift showed in the middle of the screen, not in player 2's half.
+- Player 2's prompt showed keyboard buttons, though player 2 played with a pad.
+- Lights far from player 1 didn't come on for player 2.
+- Bad stutter. Cause: the laptop was on battery. Measured on battery with probe `stutter` (40 s): 47.6 ms a frame on average; `MjScene.FixedUpdate` 21.5 ms a frame; `RiderStatics.Apply` 2244 calls and 3.7 ms a frame, with the IL2CPP heap growing 3.2 MB/s; the session's new hooks (rumble, pad checks) under 0.1 ms each. The slow frames had no GC in them and were outside the mod's code.
+
+The rest was found by reading the game's code (scratchpad disassembly and xref tools, no game running) and the play test's log.
+
+**Lift lines (`Lifts.cs`).** `LiftLine.cls()`, called from `Update` every frame, measures from `vjt` (player 1's FollowCam, from `pp.ibi()`) to the line's bounds `vjn` (`Bounds`, at `0xE8`):
+- Past `vjo` (`0x100`) the line's renderers (`vjm`) are turned off and `Update` and `LateUpdate` return early (flag at `0xA1`), unless `clt()` says otherwise. This is why player 2 couldn't see lifts.
+- Past `vjp` (`0x104`) it sets `vjr` (`0x10C`). `clp()` then skips every other frame (`(frame + vjs) & 1`).
+- `vjq` (`0x108`, per carrier, from `vjt`) is the pause distance that session 7 already handled.
+- A distance of 0 or less means "no limit" for all three.
+- Fix: the `Update` prefix now does this for each of the three. When a joined camera is within that distance, the distance is 0 for that update, and the finalizer puts it back.
+  - `vjo` and `vjp` are measured to the bounds, exactly as the game does: read raw as centre and extents.
+  - `vjq` is still measured to the line between the stations, plus 30 m.
+  - The joined cameras' positions are read once a frame.
+- `LiftLine.clx(bool)`, which shows each carrier, doesn't use the camera.
+- Log: "lifts: lift lines near a joined player show, update every frame and keep their chairs moving (vjo at 0x100, vjp at 0x104, vjq at 0x108, bounds vjn at 0xE8)", then "a joined player is within a lift line's vjo distance …: it shows for them …" once per distance.
+
+**Lights (`Lights.cs`, new).** `DynamicLight.Update` counts its timer `vig` (`0x60`) down and checks every 0.1 s, if the time of day (`EnvironmentManager.hpl()`) is between `minTime` and `maxTime`:
+- `ckf()` (its one instance `bool()`) keeps a transform `vih` (`0x68`, refreshed from `pp.ibi()` only when it is null or destroyed). It measures this light's distance to it into `vik` (`0x78`).
+  - Nearer than `vic` (`0x54`): full intensity.
+  - Up to `vib` (`0x50`): fades over `vid` (`0x58`).
+  - Farther: returns false.
+- `SetActive(on)`: on is `ckf() && (!vim || vin < limit)`. `vin` (`0x84`) is a rank that a static sort of all lights (`vho`, comparison `vhp`) gives by distance, and the limit is a static int.
+- Fix: a prefix on `ckf` finds the nearest player's camera (FollowCam transforms, read once a frame).
+  - If that is a joined player's camera, the prefix writes that camera into `vih` before the check, raw with IL2CPP's write barrier (`Refs.WriteRef`), and a finalizer writes back what was there.
+  - So each light turns on and fades by the nearest player, and the ranks are by that distance too. The limited lights' budget is shared between the players.
+- Log: "lights: DynamicLight.ckf measures from the nearest player's camera in splitscreen (camera vih at 0x68)", then "a light is nearest player 2's camera: …" once.
+
+**The lift seat prompt (`Prompts.cs`).** `kb` (`Grabber`, `in` and `kb` are the parts the game adds to the local rider) is the lift seat part, not a knockout camera as these notes said before.
+- It holds the seat carrier it rides (`ka`: `seats`, `seatRange`, static `WithSeats`) in `yye`/`yyq`, and the prompt's text `yyx` (TMP_Text) and background `yyy` (Image).
+- `kb.fvt()` makes the text with `UIManager.qwz(kb.transform, …)` (a screen-wide overlay canvas under the rider). It then adds the background as the text's sibling.
+- `kb.Update` (the same code as `kb.hlc` and `kb.hep`) builds the text with `bxo.sbs` glyph tags and `FollowCam.gjl`/`gjo` (POV). It sets the text with `bxo.sbt` and shows or hides it through `yyx.transform.parent.gameObject`, like the skis menu.
+- Fix: the skis menu's framing is now a list of overlays: the skis menu, and the seat prompt.
+  - The seat prompt is found as the one TMP_Text field of a rider part type that also holds a type with a static `WithSeats`. Offline, that is only `kb.yyx`.
+  - Each overlay's item is read raw each frame. If the game makes a new one, the new one is framed.
+- Log: "prompts: kb.yyx is a rider's lift seat prompt (TMP_Text); …", "player N's lift seat prompt sits in their part of the screen".
+
+**Player 2's keyboard buttons.** The play test's log has no "button glyphs in player 2's texts …" line and no "player 2's grab prompt …" lines, so neither glyph fix ever changed anything for player 2. The log's controllers line: "keyboard and mouse and 'Xbox 360 Controller' -> player 1", and the second pad joined as player 2.
+- `bxo.sbs` builds the tag from encrypted string pieces. It has no player or device check. Rewired's glyph component, which `bxo.sbt` adds to the text, picks the glyph from the tag's player, and a tag without one means player 0.
+- So the tags for player 2 named player 0. Either `kb.Update` didn't run as player 2 when it built them, or the tag isn't spelled as the fix expects (`rewiredElement`, matched case-sensitively until now). Not known yet; probe `prompts` shows what `bxo.sbs` returns and each rider's prompt texts.
+- Fix: a second hook, a prefix on `bxo.sbt(TMP_Text, string)` (the input class's one static method with those parameters). When the text has glyph tags, they name the player whose code runs, or else the rider the text sits under (found by walking up its parents to a rider's root). The tag match is now case-insensitive.
+- Log: "prompts: bxo.sbt sets texts with button glyphs; …", then "button glyphs in a text under player 2 show Rewired player 1's controls".
+- Why player 2's grab prompt was never found (`Grabber.xvv` stayed empty or destroyed all session) is also open; probe `prompts` shows it.
+
+**Probes:** `prompts` (each rider's grab prompt, seat prompt and skis menu, their texts and canvases, each Rewired player's last active controller, and `bxo.sbs("Jump", null, null)`), and `farlights` (lights within 150 m of a camera with their distances and state; each lift line's three distances, each camera's distance to its bounds, and whether it shows). Both only read.
+
+**Checked offline** (scratchpad `newcheck.ps1` over the interop assemblies): each lookup finds exactly one member: `DynamicLight.ckf` and `vih`; `LiftLine.vjo`, `vjp`, `vjq` (floats with native fields) and `vjn`; `kb.yyx`; `bxo.sbt` and `bxo.sbs`. The mod and both probes compile.
+
+**Needs a local test** (`mod\build.ps1` with the game closed; two pads, player 1 on a pad or the keyboard):
+1. At load the log has the "lifts:", "lights:" and both "prompts: bxo…" lines, with no warnings from `Lifts`, `Lights` or `Prompts`.
+2. Player 2 rides far from player 1 (opposite ends of Joyosa Park): the lifts near player 2 show and their chairs move smoothly. Night: the lamps near player 2 are lit. `probe\build\run.ps1 farlights` lists them.
+3. Player 2 grabs a chair and sits: the sit, get-off and POV prompts are in player 2's half, with pad buttons. Player 1's are in player 1's half. Run `probe\build\run.ps1 prompts` while player 2 sits, and keep the output.
+4. Player 2's grab prompt: does it show over the chair, with player 2's button? `prompts` shows whether player 2's Grabber has one.
+5. Leave player 2 (F10) and end the session: player 1's prompts and the lifts still work; no exceptions.
+
+**Test result (fourth play test, same evening; two pads, player 1 on the keyboard).** "p2 on the chairlift working good". The log:
+- At load: the "lifts:", "lights:" and both "prompts: bxo…" lines, with no warnings or errors.
+- In the session: "prompts: kb.yyx is a rider's lift seat prompt (TMP_Text); …".
+- Player 2 came within each of a line's distances: `vjo` 100 m (the line showed), `vjp` 200 m (it updated every frame) and `vjq` 60 m (its chairs kept moving).
+- "lift seats 'chair': 4 shadows shared between 2 players (player 1: 2, player 2: 2)".
+- "player 2's grab prompt faces their own camera …" and "… shows Rewired player 1's controls". This time player 2's Grabber had a prompt; why it had none in the third play test is still unknown.
+- "button glyphs in player 2's texts show Rewired player 1's controls": the tag postfix in rider code did it. The `bxo.sbt` fallback never logged, so it wasn't needed here.
+- "player 2's lift seat prompt sits in their part of the screen".
+- Not tested yet: lights (no "a light is nearest player 2's camera" line). The lights only check during their set hours (`minTime`-`maxTime`, probably evening and night). Also player 1's seat prompt, since player 1 didn't sit on a lift.

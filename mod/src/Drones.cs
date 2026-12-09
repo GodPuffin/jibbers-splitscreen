@@ -182,8 +182,8 @@ namespace JibbersSplitscreen
                 if (k > 0 && canvases[k] != null && Session.Alive(canvases[k]) && r.Spawner != null && Session.Alive(r.Spawner))
                 {
                     // The spawner looks its canvas up again in some cases (a map's spawn points reloaded); keep its own.
-                    var mine = canvases[k].GetComponent(Il2CppType.Of<Canvas>()).Cast<Canvas>();
-                    if (r.Spawner.spawnPointCanvas == null || r.Spawner.spawnPointCanvas.Pointer != mine.Pointer) r.Spawner.spawnPointCanvas = mine;
+                    var mine = canvas;
+                    if (mine != null && (r.Spawner.spawnPointCanvas == null || r.Spawner.spawnPointCanvas.Pointer != mine.Pointer)) r.Spawner.spawnPointCanvas = mine;
                 }
                 if (!logged && InSelector(r)) LogMarkers(k, r);
                 bool sel = InSelector(r);

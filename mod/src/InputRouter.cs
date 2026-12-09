@@ -45,6 +45,8 @@ namespace JibbersSplitscreen
         // The rider whose code is running, or -1.
         internal static int Current => current;
         internal static bool Active => statics != null;
+        // The game's input class: the one holding the Player[] (after Resolve).
+        internal static Type HelperType => playersProp?.DeclaringType;
 
         // Finds the static Player[] the game's input helpers read: by its old name first, else by its type.
         internal static bool Resolve()
