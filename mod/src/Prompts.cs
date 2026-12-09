@@ -3,9 +3,12 @@
 // - The grab prompt (WorldPrompt: the button hint over a lift seat, a T-bar or a pair of skis) is made by each rider's
 //   Grabber for itself, at the top of the scene. It turns and scales towards a camera that it looks up in the game's
 //   service registry when it starts. That happens outside any rider's code, so every prompt turned towards player 1's
-//   camera. Its button glyph also showed Rewired player 0's controls. Each rider's prompt now gets its own camera
-//   (WorldPrompt's one Transform field) and its own Rewired player. The player goes through WorldPrompt's own setter
-//   for that (its one void method taking an int), which the game never calls in singleplayer.
+//   camera. Its button glyph (Rewired's UnityUIPlayerControllerElementGlyph, which the Grabber switches between the
+//   left and right grab actions) showed Rewired player 0's controls. Each rider's prompt now gets its own camera
+//   (WorldPrompt's one Transform field), and its glyph (WorldPrompt's one field of that type) gets the rider's Rewired
+//   player in Rewired's own _playerId field, checked each frame. Player 1's too: while another player has the
+//   keyboard, player 1 is another Rewired player, and their glyph goes back to player 0 when the session ends.
+//   (WorldPrompt's one void(int) method sets the glyph's action, not its player: the Grabber calls it every frame.)
 //
 // - Button glyphs in texts name Rewired player 0 (`<rewiredElement playerId=0 ...>`); these texts are the skis menu and
 //   the lift seat prompt. They now name the rider's player. The tags come from one helper on the input class, found by
@@ -28,6 +31,7 @@ using System.Reflection;
 using System.Text.RegularExpressions;
 using HarmonyLib;
 using Il2CppInterop.Runtime;
+using Rewired.Glyphs.UnityUI;
 using Il2CppInterop.Runtime.InteropTypes;
 using TMPro;
 using UnityEngine;
@@ -40,16 +44,14 @@ namespace JibbersSplitscreen
         const BindingFlags I = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
         const BindingFlags S = BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
 
-        // The grab prompt: the Grabber's prompt field, and the prompt's camera field and player setter.
-        static PropertyInfo promptOf, promptCamera;
-        static MethodInfo promptPlayer;
-        // Where those two fields sit, to compare them each frame without making wrappers (-1: through the properties).
-        static int promptOffset = -1, cameraOffset = -1;
+        // The grab prompt: the Grabber's prompt field, and the prompt's camera and glyph fields.
+        static PropertyInfo promptOf, promptCamera, promptGlyph;
+        // Where those fields sit, to compare them each frame without making wrappers (-1: through the properties), and
+        // where the glyph keeps its Rewired player (-1: unknown, the glyph is left alone).
+        static int promptOffset = -1, cameraOffset = -1, glyphOffset = -1, glyphPlayerOffset = -1;
         static readonly Grabber[] grabbers = new Grabber[Max];
         static readonly WorldPrompt[] prompts = new WorldPrompt[Max];
         static readonly Transform[] cameras = new Transform[Max];
-        static readonly IntPtr[] promptDone = new IntPtr[Max];
-        static readonly int[] playerDone = new int[Max];
 
         // A menu or text that a rider part puts on a screen-wide canvas of its own: the rider part type that holds it, its
         // field there, and each rider's part, frame and refused item.
@@ -90,19 +92,22 @@ namespace JibbersSplitscreen
                 var cams = new List<PropertyInfo>();
                 foreach (var p in typeof(WorldPrompt).GetProperties(I))
                     if (p.PropertyType == typeof(Transform) && Refs.HasNativeField(p)) cams.Add(p);
-                var setters = new List<MethodInfo>();
-                foreach (var m in typeof(WorldPrompt).GetMethods(I))
-                {
-                    var ps = m.GetParameters();
-                    if (m.ReturnType == typeof(void) && ps.Length == 1 && ps[0].ParameterType == typeof(int)) setters.Add(m);
-                }
+                var glyphs = new List<PropertyInfo>();
+                foreach (var p in typeof(WorldPrompt).GetProperties(I))
+                    if (p.PropertyType == typeof(UnityUIPlayerControllerElementGlyph) && Refs.HasNativeField(p)) glyphs.Add(p);
+                // Rewired's own serialized field, behind its playerId property.
+                var glyphPlayer = typeof(UnityUIPlayerControllerElementGlyph).GetProperty("_playerId", I);
                 if (promptOf == null) Plugin.L.LogWarning("can't find the Grabber's grab prompt; every player's grab prompt faces player 1 and shows player 1's controls");
                 if (cams.Count == 1) promptCamera = cams[0];
                 else Plugin.L.LogWarning($"can't tell which WorldPrompt field is its camera ({cams.Count} candidates); every player's grab prompt faces player 1's camera");
-                if (setters.Count == 1) promptPlayer = setters[0];
-                else Plugin.L.LogWarning($"can't tell which WorldPrompt method sets its player ({setters.Count} candidates); every player's grab prompt shows player 1's controls");
+                if (glyphs.Count == 1) promptGlyph = glyphs[0];
+                else Plugin.L.LogWarning($"can't tell which WorldPrompt field is its button glyph ({glyphs.Count} candidates); every player's grab prompt shows player 1's controls");
                 promptOffset = Refs.InstanceOffset(promptOf);
                 cameraOffset = Refs.InstanceOffset(promptCamera);
+                glyphOffset = Refs.InstanceOffset(promptGlyph);
+                if (glyphPlayer != null && glyphPlayer.PropertyType == typeof(int) && Refs.HasNativeField(glyphPlayer)) glyphPlayerOffset = Refs.InstanceOffset(glyphPlayer);
+                if (promptGlyph != null && glyphPlayerOffset < 0)
+                    Plugin.L.LogWarning("can't find the player field (_playerId) of Rewired's UnityUIPlayerControllerElementGlyph; every player's grab prompt shows player 1's controls");
             }
             catch (Exception e) { Plugin.L.LogWarning("couldn't look at the grab prompt: " + e.Message); }
             InstallGlyphTags(false);
@@ -291,13 +296,23 @@ namespace JibbersSplitscreen
                 }
             }
             int player = InputRouter.PlayerFor(k);
-            if (promptPlayer != null && (prompt.Pointer != promptDone[k] || player != playerDone[k]))
-            {
-                promptPlayer.Invoke(prompt, new object[] { player });
-                promptDone[k] = prompt.Pointer;
-                playerDone[k] = player;
-                if (k > 0) Once($"glyph{k}|{player}", $"player {k + 1}'s grab prompt shows Rewired player {player}'s controls");
-            }
+            int was = GlyphPlayer(prompt, player);
+            if (was >= 0 && k > 0) Once($"glyph{k}|{player}", $"player {k + 1}'s grab prompt shows Rewired player {player}'s controls (it showed player {was}'s)");
+        }
+
+        // Makes the prompt's glyph show Rewired player `player`'s buttons; returns the player it showed before, or -1 if
+        // nothing changed. Read and written raw each frame: an int compare, no wrapper. The game never sets the glyph's
+        // player, so it stays once written.
+        static unsafe int GlyphPlayer(WorldPrompt prompt, int player)
+        {
+            if (glyphPlayerOffset < 0) return -1;
+            IntPtr glyph = glyphOffset >= 0 ? Refs.ReadRef(prompt, glyphOffset) : Refs.PtrOf(promptGlyph.GetValue(prompt));
+            if (glyph == IntPtr.Zero) return -1;
+            int* at = (int*)(glyph + glyphPlayerOffset);
+            if (*at == player) return -1;
+            int was = *at;
+            *at = player;
+            return was;
         }
 
         // ------------------------------------------------------------ glyph tags
@@ -487,7 +502,6 @@ namespace JibbersSplitscreen
             grabbers[k] = null;
             prompts[k] = null;
             cameras[k] = null;
-            promptDone[k] = IntPtr.Zero;
             foreach (var o in overlays)
             {
                 o.Parts[k] = null;
@@ -501,6 +515,9 @@ namespace JibbersSplitscreen
         {
             try { FaceFirstCamera(); }
             catch (Exception e) { Plugin.L.LogWarning("couldn't turn the joined players' grab prompts back to player 1's camera: " + e.Message); }
+            // Player 1's glyph showed another Rewired player's buttons while someone else had the keyboard.
+            try { if (Refs.Alive(prompts[0])) GlyphPlayer(prompts[0], 0); }
+            catch (Exception e) { Plugin.L.LogWarning("couldn't give player 1's grab prompt their own buttons back: " + e.Message); }
             for (int k = 0; k < Max; k++)
             {
                 foreach (var o in overlays)

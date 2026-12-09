@@ -812,7 +812,7 @@ All of this was found by reading the game's code (disassembly with the scratchpa
 **Grab prompt (`Prompts.cs`).**
 - `Grabber.Update` makes a `WorldPrompt` (`Grabber.xvv`) at the scene root.
 - `WorldPrompt.Start` sets its one Transform field `befx` to the camera from the game's registry. Start runs outside rider code, so that is player 1's camera. `LateUpdate` turns and scales the prompt toward `befx`.
-- `lyv(int)` (WorldPrompt's one `void(Int32)`) sets the glyph's (`UnityUIPlayerControllerElementGlyph`) player id. The game never calls it in singleplayer.
+- `lyv(int)` (WorldPrompt's one `void(Int32)`) sets the glyph's (`UnityUIPlayerControllerElementGlyph`) player id. The game never calls it in singleplayer. **Wrong (session 8):** it sets the glyph's action, and `Grabber.Update` calls it inlined every frame. See "Player 2's grab prompt showed Q and E".
 - Fix: each frame, a joined rider's prompt gets `befx` = that rider's camera. Each rider's prompt gets `lyv(its Rewired player)` once per prompt and player.
   - When a rider leaves or the session ends, the prompt faces player 1's camera again.
   - Both fields are read raw at their offsets (`Refs.InstanceOffset`), so this makes no wrappers each frame.
@@ -943,7 +943,7 @@ Fixes for issues 1-3 above. Built with `mod\build.ps1 -NoInstall`; not installed
 5. Turn player 2's pad off or unplug it. The log has `player 2's gamepad ('…') disconnected; …`. Turn it back on and press a button: `controllers: '…' -> player 2` and `player 2 has their gamepad back`, with no new player. Then try a different free pad while player 2's is off: it goes to player 2.
 6. Watch for exceptions from `Rumble.Update` and for everyone's rumble going quiet when one player respawns.
 
-## Third play test: lifts, lights and lift prompts (session 8; play-tested except the lights)
+## Third play test: lifts, lights and lift prompts (session 8; play-tested except player 1's seat prompt)
 
 **Report** (two Xbox 360 pads; player 1 on keyboard and mouse, Joyosa Park):
 - Player 2 couldn't see a lift until player 1 came closer.
@@ -1013,3 +1013,32 @@ The rest was found by reading the game's code (scratchpad disassembly and xref t
 - "button glyphs in player 2's texts show Rewired player 1's controls": the tag postfix in rider code did it. The `bxo.sbt` fallback never logged, so it wasn't needed here.
 - "player 2's lift seat prompt sits in their part of the screen".
 - Not tested yet: lights (no "a light is nearest player 2's camera" line). The lights only check during their set hours (`minTime`-`maxTime`, probably evening and night). Also player 1's seat prompt, since player 1 didn't sit on a lift.
+- Later the same run: "I tried the lights looked good and saw the p1 seat prompt". The log has "a light is nearest player 2's camera: it turns on and fades by their distance".
+- Player 1's seat prompt: not tested after all (the user may not have sat player 1 on a lift). The log has no "player 1's lift seat prompt sits in their part of the screen", which fits that. If player 1's prompt shows in the middle of the screen, run probe `prompts` while player 1 sits: it lists every `kb` and `in` on each rider, in case the one on the root isn't the one in use.
+
+## Player 2's grab prompt showed Q and E (session 8, continued; checked in the game with a probe)
+
+**Report:** after the lift fixes, player 1's seat prompt was fine, but player 2's grab prompts (on a pad) still showed Q and E, player 1's keyboard keys.
+
+**Probe `prompts`** (extended to list Rewired's glyph components, run in the user's game):
+- Each rider's `GrabPrompt(Clone)` has one glyph, `Canvas/Glyph` (`UnityUIPlayerControllerElementGlyph`, no options asset). Player 1's had `_actionName` `RightGrab`, player 2's `LeftGrab`. Both had `_playerId` 0.
+- Rewired player 0: keyboard and mouse, no pad. Rewired player 1: one pad, no keyboard. Players 2 and 3: nothing.
+- `bxo.sbs("Jump", null, null)` returns `<rewiredElement playerId=0 actionName="Jump">`. The skis menu's and the seat prompt's texts for player 2 had Xbox 360 sprites, so the tag fix works.
+- Rewired's `Player.ControllerHelper.GetLastActiveController()` can't be called through the interop (`ExecutionEngineException: Invalid call`). The probe lists each player's pads instead.
+
+**Cause:** `WorldPrompt.lyv(int)`, which session 7 took for the glyph's player setter, sets the glyph's action:
+- It calls the glyph's virtual getter and setter at vtable slots `0x348`/`0x358` (the getter only to skip an equal value).
+- `Grabber.Update` has the same code inlined, with 7 or 8 depending on which hand is nearer: the left and right grab actions. It has no caller of its own, which is why the call list showed none.
+- So the mod's `lyv(1)` set player 2's prompt to action 1 for a frame, the Grabber put back 7 or 8, and `_playerId` stayed 0. The log's "player 2's grab prompt shows Rewired player 1's controls" was wrong.
+
+**Fix (`Prompts.cs`):**
+- Find WorldPrompt's one native field of type `UnityUIPlayerControllerElementGlyph` (`glyph`), and the glyph's own serialized `_playerId` (Rewired's name, an int with a native field).
+- Each frame, for every rider including player 1, read the glyph raw and write `_playerId` = `InputRouter.PlayerFor(k)` if it differs.
+  - Player 1 counts too: while another rider has the keyboard, player 1 is another Rewired player.
+  - When the session ends, player 1's glyph goes back to 0.
+- The `lyv` call is gone.
+- Log: "player 2's grab prompt shows Rewired player 1's controls (it showed player 0's)". Warnings if the glyph field or `_playerId` isn't found.
+
+**Tried in the running game** with probe `grabglyph`, which sets the glyphs as the fix does: player 2's went from 0 to 1. Player 1's stayed 0. The user then saw pad buttons on player 2's grab prompt.
+
+**Needs a local test** (`mod\build.ps1` with the game closed): player 2 on a pad near a chair or skis. The grab prompt shows pad buttons (bumpers or triggers), not Q and E. Player 1 on the keyboard still sees Q and E. The log has the line above once.

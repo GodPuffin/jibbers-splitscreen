@@ -16,7 +16,7 @@ during a game by pressing a button on a gamepad.
 - **Per-player respawn**: holding Start respawns only that player. Other riders keep their physics state, welds and grab anchors.
 - **Spawn drone per player** (D-pad up) to pick a spawn marker.
 - **Shared world per rider**: ski friction, powder, and props such as rails and trees work for every rider, not only player 1.
-- **Lifts, lights and prompts per rider** (play-tested except the lights): chairlift and T-bar seats near each player; lifts that show and run near any player, and lights that turn on near any player, not only near player 1; grab prompts that face each player's camera with their own buttons; the skis on/off menu and the lift seat prompt (sit down, get off, POV) in each player's part of the screen, with that player's buttons.
+- **Lifts, lights and prompts per rider** (play-tested): chairlift and T-bar seats near each player; lifts that show and run near any player, and lights that turn on near any player, not only near player 1; grab prompts that face each player's camera with their own buttons; the skis on/off menu and the lift seat prompt (sit down, get off, POV) in each player's part of the screen, with that player's buttons.
 - **Rumble per player** (not play-tested yet): each gamepad rumbles for its own rider. A gamepad that disconnects goes back to its player when a button on it (or on any free gamepad) is pressed.
 - **Offline only**: it runs only in a singleplayer game started from PLAY > SPLITSCREEN. SINGLEPLAYER, MULTIPLAYER and TUTORIAL play exactly as without the mod.
 

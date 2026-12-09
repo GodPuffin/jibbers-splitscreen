@@ -1,14 +1,19 @@
-// Each rider's prompts and the button glyphs in them: the grab prompt (Grabber's WorldPrompt: alive, shown, its camera
-// and its glyph's player), the lift seat prompt (kb.yyx in build 27195833: its text, where its canvas is, whether the
-// mod framed it) and the skis menu (in.xta). Also each Rewired player's last active controller, and what the game's
-// glyph tag helper (bxo.sbs) returns, so a wrong glyph can be traced to the tag or to the player. Reads only (sbs only
-// builds a string).
+// Each rider's prompts and the button glyphs in them:
+// - the grab prompt (Grabber's WorldPrompt): alive, shown, its camera, its Rewired glyph components' player, actions and
+//   controller choice, and its text;
+// - the lift seat prompt (kb.yyx in build 27195833): its text, where its canvas is, every kb and in on the rider;
+// - the skis menu (in.xta).
+// Also every Rewired player glyph component in the scene, each Rewired player's last active controller and Rewired's
+// overall one, and what the game's glyph tag helper (bxo.sbs) returns, so a wrong glyph can be traced to the tag, the
+// component or the player. Reads only (sbs only builds a string).
 using System;
 using System.Linq;
 using System.Reflection;
 using System.Text;
 using Il2CppInterop.Runtime;
 using Rewired;
+using Rewired.Glyphs;
+using Rewired.Glyphs.UnityUI;
 using SplitProbe;
 using TMPro;
 using UnityEngine;
@@ -30,11 +35,19 @@ public static class Script
         }
         catch (Exception e) { o.AppendLine("bxo.sbs threw: " + (e.InnerException ?? e).Message); }
 
+        var any = ReInput.controllers.GetLastActiveController();
+        o.AppendLine("Rewired's last active controller (any player): " + (any == null ? "none" : any.type + " '" + any.name + "'"));
+        var all = H.AllAssets<UnityUIPlayerControllerElementGlyph>().Where(c => c.gameObject.scene.IsValid()).ToArray();
+        o.AppendLine($"{all.Length} player glyph components in the scene, shown or not:");
+        foreach (var c in all) Glyph(o, c);
         for (int i = 0; i < ReInput.players.playerCount; i++)
         {
             var p = ReInput.players.GetPlayer(i);
-            var last = p.controllers.GetLastActiveController();
-            o.AppendLine($"Rewired player {i}: keyboard {p.controllers.hasKeyboard}, mouse {p.controllers.hasMouse}, joysticks {p.controllers.joystickCount}, last active {(last == null ? "none" : last.type + " '" + last.name + "'")}");
+            // The player's own GetLastActiveController can't be called through the interop: list its pads instead.
+            var pads = new StringBuilder();
+            var js = p.controllers.Joysticks;
+            for (int j = 0; j < p.controllers.joystickCount; j++) pads.Append($" '{js[j].name}' (id {js[j].id})");
+            o.AppendLine($"Rewired player {i}: keyboard {p.controllers.hasKeyboard}, mouse {p.controllers.hasMouse}, joysticks {p.controllers.joystickCount}{pads}");
         }
 
         int k = 0;
@@ -56,17 +69,19 @@ public static class Script
                     var cf = typeof(WorldPrompt).GetProperties(I).FirstOrDefault(q => q.PropertyType == typeof(Transform));
                     var cam = cf?.GetValue(wp) as Transform;
                     o.AppendLine($"  grab prompt ({pf.Name}): {H.Path(wp.transform)} shown {wp.gameObject.activeInHierarchy}, faces {(H.Alive(cam) ? H.Path(cam) : "none")}");
-                    foreach (var c in wp.GetComponentsInChildren<MonoBehaviour>(true))
-                    {
-                        var id = c.GetType().GetProperty("playerId");
-                        if (id != null) o.AppendLine($"    {c.GetType().Name} playerId {id.GetValue(c)}");
-                    }
+                    o.AppendLine("    its glyph field: " + (H.Alive(wp.glyph) ? H.Path(wp.glyph.transform) : "none"));
+                    foreach (var c in wp.GetComponentsInChildren<UnityUIPlayerControllerElementGlyph>(true)) Glyph(o, c);
+                    if (H.Alive(wp.befz)) Text(o, "  prompt text (befz)", wp.befz);
                 }
             }
 
-            var seat = root.GetComponent<kb>();
-            if (seat == null) o.AppendLine("  no kb (lift seat part) on the root");
-            else Text(o, "seat prompt (kb.yyx)", seat.yyx);
+            // The mod looks these parts up with GetComponent on the rider's root: list every copy, on the root or below.
+            var seats = root.GetComponentsInChildren<kb>(true);
+            var first = root.GetComponent<kb>();
+            if (seats.Length == 0) o.AppendLine("  no kb (lift seat part) on the rider");
+            foreach (var seat in seats)
+                Text(o, $"seat prompt (kb.yyx) on {H.Path(seat.transform)}{(first != null && seat.Pointer == first.Pointer ? ", the root's first kb" : "")}", seat.yyx);
+            o.AppendLine($"  in parts on the rider: {root.GetComponentsInChildren<@in>(true).Length}, on the root {root.GetComponents<@in>().Length}");
 
             var skis = root.GetComponent<@in>();
             if (skis == null) o.AppendLine("  no in (skis part) on the root");
@@ -91,6 +106,18 @@ public static class Script
         o.AppendLine($"    text: {Show(t.text)}");
         foreach (var c in t.GetComponents<MonoBehaviour>())
             if (c.GetType().Name.Contains("Glyph")) o.AppendLine($"    has {c.GetType().Name}");
+    }
+
+    // A Rewired glyph component: its player, actions and controller choice (from its options asset).
+    static void Glyph(StringBuilder o, UnityUIPlayerControllerElementGlyph c)
+    {
+        string opts = "no options asset";
+        var so = c._options?.TryCast<ControllerElementGlyphSelectorOptionsSO>();
+        var x = so?._options;
+        if (x != null)
+            opts = $"options '{so.name}': last active {x._useLastActiveController}, first results {x._useFirstControllerResults}, default controllers {x._useDefaultControllers}"
+                + ", type order " + (x._controllerTypeOrder == null ? "none" : string.Join("/", x._controllerTypeOrder));
+        o.AppendLine($"    glyph {H.Path(c.transform)} shown {c.gameObject.activeInHierarchy}: playerId {c._playerId}, actions '{c._actionName}' '{c._actionName2}', {opts}");
     }
 
     static string Show(string s) => s == null ? "null" : "\"" + (s.Length > 300 ? s.Substring(0, 300) + "..." : s).Replace("\n", "\\n") + "\"";
