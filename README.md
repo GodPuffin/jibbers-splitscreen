@@ -16,8 +16,8 @@ during a game by pressing a button on a gamepad.
 - **Per-player respawn**: holding Start respawns only that player. Other riders keep their physics state, welds and grab anchors.
 - **Spawn drone per player** (D-pad up) to pick a spawn marker.
 - **Shared world per rider**: ski friction, powder, and props such as rails and trees work for every rider, not only player 1. Powder tracks show for riders up to about 960 m apart (`PowderWindow`), not only near player 1.
-- **Lifts, lights and prompts per rider** (play-tested): chairlift and T-bar seats near each player; lifts that show and run near any player, and lights that turn on near any player, not only near player 1; grab prompts that face each player's camera with their own buttons; the skis on/off menu and the lift seat prompt (sit down, get off, POV) in each player's part of the screen, with that player's buttons.
-- **Rumble per player** (not play-tested yet): each gamepad rumbles for its own rider. A gamepad that disconnects goes back to its player when a button on it (or on any free gamepad) is pressed.
+- **Lifts, lights and prompts per rider**: chairlift and T-bar seats near each player; lifts that show and run near any player, and lights that turn on near any player, not only near player 1; grab prompts that face each player's camera with their own buttons; the skis on/off menu and the lift seat prompt (sit down, get off, POV) in each player's part of the screen, with that player's buttons.
+- **Rumble per player**: each gamepad rumbles for its own rider. A gamepad that disconnects goes back to its player when a button on it (or on any free gamepad) is pressed.
 - **Offline only**: it runs only in a singleplayer game started from PLAY > SPLITSCREEN. SINGLEPLAYER, MULTIPLAYER and TUTORIAL play exactly as without the mod.
 
 ## Install
@@ -78,7 +78,7 @@ The scripts find the game in Steam's default library. Set `JIBBERS_DIR` if it's 
 
 ## Status and limits
 
-Working and play-tested with two gamepads on Jibbers build 27195833. Known limits:
+Made for Jibbers build 27195833. Known limits:
 - It is written for that build. Game updates rename the code the mod uses: the log warns at load when the build differs, and parts may stop working until the mod is rebuilt and checked.
 - The pause menu, phone and spawn-point UI stay player 1's.
 - A contact between two riders reaches only one rider's friction pass in that step.

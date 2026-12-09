@@ -1094,3 +1094,7 @@ The rest was found by reading the game's code (scratchpad disassembly and xref t
 - `closemenu`: closes a player's menu (a test player's outfit picker covers their view).
 - `outfits4`: gives each joined player a different saved outfit.
 - `quadshot`: respawns every rider side by side on the slope, facing downhill, and saves a screenshot 5 s later.
+
+## Play test: rumble per gamepad (session 8, after the powder window)
+
+The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.cs`, session 7). Not reported on: gamepad reconnects, a respawn quieting the other player's rumble (`RagdollResetFinishedEvent`), and the powder window.
