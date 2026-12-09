@@ -7,7 +7,7 @@ Local splitscreen for [Jibbers](https://store.steampowered.com/app/4314170/), fo
 [BepInEx 6](https://github.com/BepInEx/BepInEx) (IL2CPP) plugin. It adds **SPLITSCREEN** to the PLAY menu, and players join
 during a game by pressing a button on a gamepad.
 
-![Four players in quarters (early prototype)](docs/images/four-players.jpg)
+![Four players in quarters, each in their own outfit, leaving tracks in powder](docs/images/four-players.jpg)
 
 ## Features
 
@@ -15,7 +15,7 @@ during a game by pressing a button on a gamepad.
 - **Join and leave mid-game**: any free gamepad joins; each player's own menu (Back/View) picks a saved outfit or leaves.
 - **Per-player respawn**: holding Start respawns only that player. Other riders keep their physics state, welds and grab anchors.
 - **Spawn drone per player** (D-pad up) to pick a spawn marker.
-- **Shared world per rider**: ski friction, powder, and props such as rails and trees work for every rider, not only player 1.
+- **Shared world per rider**: ski friction, powder, and props such as rails and trees work for every rider, not only player 1. Powder tracks show for riders up to about 960 m apart (`PowderWindow`), not only near player 1.
 - **Lifts, lights and prompts per rider** (play-tested): chairlift and T-bar seats near each player; lifts that show and run near any player, and lights that turn on near any player, not only near player 1; grab prompts that face each player's camera with their own buttons; the skis on/off menu and the lift seat prompt (sit down, get off, POV) in each player's part of the screen, with that player's buttons.
 - **Rumble per player** (not play-tested yet): each gamepad rumbles for its own rider. A gamepad that disconnects goes back to its player when a button on it (or on any free gamepad) is pressed.
 - **Offline only**: it runs only in a singleplayer game started from PLAY > SPLITSCREEN. SINGLEPLAYER, MULTIPLAYER and TUTORIAL play exactly as without the mod.
@@ -50,6 +50,7 @@ Settings are in `BepInEx\config\jibbers.splitscreen.cfg`:
 | `TopBottom` | false | Two players split top and bottom instead of left and right |
 | `HudScale` | 1 | Size of each player's speed and spawn display (0.5-2) |
 | `SpawnSpacing` | 2.5 | Metres between joining players, and how far overlapping riders are pushed apart |
+| `PowderWindow` | 64 | Width, in cells of 16 m, of the area where skis leave tracks in powder (16-128; the game's is 16). It follows the players and covers them all while they are within 16 m × this − 64 m of each other: 960 m at 64 |
 | `TraceJoin` | false | Logs player 1's position frame by frame during a join or leave |
 
 ## Build
@@ -83,6 +84,7 @@ Working and play-tested with two gamepads on Jibbers build 27195833. Known limit
 - A contact between two riders reaches only one rider's friction pass in that step.
 - Each kind of lift has a small pool of seats, which the players share equally. With more players than a kind has seats, someone gets none.
 - Every camera shows every player's grab prompt, each turned toward its own player.
+- Powder tracks show only where the riders are within about 960 m of each other (see `PowderWindow`); farther apart, only the largest group that fits leaves them (player 1's first). Riding in powder is the same everywhere. The game keeps tracks in 64 cells of 16 m for all riders together, so with more riders old tracks fade sooner.
 - The game keeps only the nearest few of some lights on. In splitscreen the players share that number, so fewer of those may be on around each player.
 - Multiplayer and splitscreen don't mix: the mod stays off in online games.
 

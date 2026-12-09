@@ -639,10 +639,10 @@ A respawn runs `RagdollController.fek(mjData*, mjModel*)`. The mod finds it by s
 
 ## Powder far from player 1 (`SharedSnow.cs`)
 
-- **Cause:** the snow painter (`TerrainPainter`, singleton `_wcx_k__BackingField` on `MapImporter`) keeps powder tiles in a window of 16 × 16 cells of 16 m (256 m) around the camera it follows (`wet`, player 1's `WorldCamera`). Window origin `wdx` (cell units, floor(pos/16)), cell-to-tile map `wdo`, 64 tiles. Packing down and sinking need a tile, so outside the window powder rides like packed snow. The map's powder amount (`dge`, about 0.40) is the same everywhere, so it isn't the cause.
+- **Cause:** the snow painter (`TerrainPainter`, singleton `_wcx_k__BackingField` on `MapImporter`) keeps powder tiles in a window of 16 × 16 cells of 16 m (256 m) around the camera it follows (`wet`, player 1's `WorldCamera`). Window origin `wdx` (cell units, floor(pos/16)), cell-to-tile map `wdo`, 64 tiles. Packing down and sinking need a tile, so outside the window powder rides like packed snow. (Wrong: riding is the same outside the window; only the tracks aren't drawn. See "Powder tracks far from player 1", session 8.) The map's powder amount (`dge`, about 0.40) is the same everywhere, so it isn't the cause.
 - **Fix:** a prefix on `TerrainPainter.LateUpdate` moves the followed camera to the centre of the riders, and a finalizer puts it back. The centre is of all riders when they fit (within about 190 m, leaving 32 m on each side), else of the largest group that fits, preferring lower-numbered players.
 - **Test:** player 2 at Teardrop, 142-163 m from player 1: both stayed inside the window for 12 s as it moved. That route has no powder, so sinking itself wasn't seen there.
-- **Limit:** riders more than about 190 m apart: only the group with player 1 gets powder. A full fix would be a painter (or window) per player, with the shader globals switched per camera.
+- **Limit:** riders more than about 190 m apart: only the group with player 1 gets powder (960 m since session 8, with `PowderWindow`). A full fix would be a painter (or window) per player, with the shader globals switched per camera.
 
 ## Trick announcer per player (`Hud.cs`, `InputRouter.cs`)
 
@@ -1042,3 +1042,55 @@ The rest was found by reading the game's code (scratchpad disassembly and xref t
 **Tried in the running game** with probe `grabglyph`, which sets the glyphs as the fix does: player 2's went from 0 to 1. Player 1's stayed 0. The user then saw pad buttons on player 2's grab prompt.
 
 **Needs a local test** (`mod\build.ps1` with the game closed): player 2 on a pad near a chair or skis. The grab prompt shows pad buttons (bumpers or triggers), not Q and E. Player 1 on the keyboard still sees Q and E. The log has the line above once.
+
+## Powder tracks far from player 1 (session 8, continued; built, installed and tested with probes)
+
+**Request:** make powder work further away from player 1. The user had seen player 2 ride powder about 500 m away "without sinking or leaving tracks" (second play test, session 6).
+
+**The snow painter** (`TerrainPainter`, build 27195833, from disassembly):
+- Fields: tile resolution 0x20 (512), tile pool size 0x24 (64), `windowDim` 0x28 (16), window map `wdo` 0xA0 (`float[windowDim²]`, allocated in `Awake`).
+- `dfg()` makes, on first use, the tile atlas at 0x88 (a RenderTexture array, 512 × 512 × 64, RGBA8, about 64 MB), compute buffers, and the window map texture `wdn` at 0x98 (`windowDim²`). It also sets them as global textures.
+- `dgu()` uploads `wdo` into `wdn` and sets a global vector: the window's origin (x, z), the cell size and `windowDim`. The shaders read the window's size from there, so they follow a bigger window.
+- `dfw()` walks the carvers' rectangles and calls `dgs(Vector2Int cell)` for every cell they touch.
+  - `dgs` returns the cell's tile from `wdr` (`Dictionary<Vector2Int, dx>`) or takes one: a free one (`[tile+1Ch] == 0`) or the oldest (`[tile+20h]`) not used this frame (`[tile+28h]`).
+  - It doesn't check the window: skis carve tiles wherever they go. `dgt` dispatches the carving for each tile.
+- `wdx` is the window's origin in cells of 16 m. `wde` (32) isn't the cell size; probe `window` used it as one at first.
+- `dge(pos)` is the map's powder amount: 0.40 nearly everywhere off piste and 0 on groomed runs (probe `powdermap`). `dgc(pos, out h)` is the snow height. `dgl(pos, out dw)` is about terrain data, not tiles.
+
+**What the window does** (A/B test, same slope at (-132.5, -324.5) in Joyosa Park, 8 m of drop over 32 m, player 2 about 600 m from player 1, probe `powderslide`; the level reloaded between the two with probes `powderwindow`, `tomenu` and `nav.sh`):
+
+| | Game's window (16 cells) | Mod's window (64 cells) |
+|---|---|---|
+| Player 2's cells | outside the window, with tiles (38 → 48 in use) | inside the window, with tiles (42 → 64 in use) |
+| Speed at 1, 5, 10, 15 s | 18, 37, 26, 16 km/h | 18, 38, 26, 17 km/h |
+| Hips above the snow | 1.19 → 0.95 m | 1.18 → 0.96 m |
+| Screenshot | legs gone below the knees into smooth snow, no trench | two deep trenches behind the rider |
+
+- So the window only decides which tiles are drawn. The session 6 note that outside it "powder rides like packed snow" was wrong.
+- Not tested: riding again over your own old tracks outside the window.
+- Player 1 on the same slope: similar speeds and depth. The friction step's powder flag (`baaw`, "a ski is in deep snow") stayed 0 for both players there, so it isn't something player 2 is missing.
+- The first try picked the steepest powder spot: a 108 m drop over 32 m, where player 2 hung 4.5 m above the snow and didn't move. The probe now looks for about 8 m over 32 m, with powder 16, 32 and 48 m downhill, within 120 m of player 1's height, or uses a fixed spot.
+
+**Fix:** a bigger window in splitscreen games (`SharedSnow.cs`, `Plugin.cs`):
+- New setting `PowderWindow`: 64 cells (1024 m) by default, from 16 to 128.
+- A prefix on `TerrainPainter.Awake` sets `windowDim` before `Awake` allocates `wdo`, only when `Mode.On`. The painter is made with the map, after SPLITSCREEN is picked; there is none at the main menu.
+- The centring from session 6 reads `windowDim`, so the riders now all fit while they are within 960 m of each other (1024 m less 32 m on each side).
+- Log: "snow: the powder window is 64 cells of 16 m (1024 m) in this game; the game's is 16". Probe `window` showed a 64 × 64 window map and both riders inside it, 533-600 m apart.
+- Frame times with player 2 596 m away: 12.8-12.9 ms on average, p95 20.8 ms. With the game's window earlier this session: 13.4 ms on average, p95 20.8 ms. No measurable cost.
+- Limit: the tile pool is still 64 for all riders together. Once it is full, `dgs` reuses the oldest tile not used this frame, so with more riders old tracks fade sooner. This comes from reading the code; it wasn't timed. The pool size (0x24) could be raised in the same prefix, at 1 MB of video memory per tile.
+
+**README screenshot:** `docs/images/four-players.jpg` is new: four players, each in their own outfit, side by side on that slope with their tracks (probes `outfits4` and `quadshot`; 2560 × 1440, saved at 1600 × 900).
+
+**A probe broke a rider's clothes (not a mod bug in play):**
+- `Gear.Wear(k, outfit)` with the outfit player k already wore, while k's garment mesh was shared with another player, left k with no jacket and no torso.
+- `Cloth`'s `Protected` lets go of the shared mesh, and the game's dress method doesn't build it again for the same outfit. A different outfit afterwards didn't bring it back in that level.
+- The player menu never does this: `Menus.Choose` checks `Gear.Same` first. Only probe `outfits4` did, before it checked too. A check in `Cloth.Frame` (skip an outfit the copy already wears) would rule it out.
+
+**Probes added:**
+- `window`: the painter's sizes, origin, tiles in use and which riders are in the window. `slide` now uses `windowDim`.
+- `powdermap`: a character map of `dge` around player 1.
+- `powderslide`: respawns rider `K` on a powder slope far from player 1 through spawn point `Pick` (moved there and put back), then logs speed, depth, powder flag, cell, tile and distance every 0.5 s for 15 s.
+- `powderwindow`: sets `PowderWindow` for this run only (not saved); the next level loaded takes it.
+- `closemenu`: closes a player's menu (a test player's outfit picker covers their view).
+- `outfits4`: gives each joined player a different saved outfit.
+- `quadshot`: respawns every rider side by side on the slope, facing downhill, and saves a screenshot 5 s later.

@@ -38,6 +38,7 @@ namespace JibbersSplitscreen
         internal static ConfigEntry<bool> TopBottom;
         internal static ConfigEntry<float> HudScale;
         internal static ConfigEntry<float> SpawnSpacing;
+        internal static ConfigEntry<int> PowderWindow;
         internal static ConfigEntry<bool> TraceJoin;
 
         public override void Load()
@@ -58,6 +59,9 @@ namespace JibbersSplitscreen
                 "Size of each player's speed and spawn point display.", new AcceptableValueRange<float>(0.5f, 2f)));
             SpawnSpacing = Config.Bind("Gameplay", "SpawnSpacing", 2.5f,
                 "How far apart, in metres, joining players appear, and how far a player is moved if two end up inside each other.");
+            PowderWindow = Config.Bind("Gameplay", "PowderWindow", 64, new ConfigDescription(
+                "Width, in cells of 16 m, of the area where skis leave tracks in powder in a splitscreen game (the game's own is 16: 256 m). The area follows the players and covers all of them while they are within 16 m times this, less 64 m, of each other (960 m at 64).",
+                new AcceptableValueRange<int>(16, 128)));
             TraceJoin = Config.Bind("Debug", "TraceJoin", false,
                 "Log where player 1's rider is, frame by frame, while a player joins or leaves.");
             CheckGameBuild();

@@ -1,6 +1,7 @@
 // Respawns rider K at spawn point Pick (as farspawn does) and then logs, every 0.5 s for 12 s: its speed, distance
 // travelled, height of its root above the ground, the powder flag and per-ski powder samples of its friction pass, and
-// whether it is inside the snow painter's window. For comparing a rider far from player 1 with player 1 itself.
+// whether it is inside the snow painter's window (of its own size) and its cell has a tile. For comparing a rider far
+// from player 1 with player 1 itself.
 using System;
 using System.Reflection;
 using System.Text;
@@ -10,7 +11,7 @@ using UnityEngine;
 public static class Script
 {
     const int K = 1;
-    const int Pick = 5;
+    const int Pick = 16;
 
     public static void Run(StringBuilder o)
     {
@@ -71,12 +72,15 @@ public static class Script
             catch (Exception ex) { samples = "error " + ex.GetType().Name; }
             int cx = Mathf.FloorToInt(pos.x / 16), cz = Mathf.FloorToInt(pos.z / 16);
             var w = tp.wdx;
-            bool inWindow = cx >= w.x && cx < w.x + 16 && cz >= w.y && cz < w.y + 16;
+            int dim = tp.windowDim;
+            bool inWindow = cx >= w.x && cx < w.x + dim && cz >= w.y && cz < w.y + dim;
+            bool tile = false;
+            try { tile = tp.wdr.ContainsKey(new Vector2Int(cx, cz)); } catch { }
             var p0 = (rootPos.Invoke(phys0, null) as Vector3?) ?? Vector3.zero;
             int c0x = Mathf.FloorToInt(p0.x / 16), c0z = Mathf.FloorToInt(p0.z / 16);
-            bool p1In = c0x >= w.x && c0x < w.x + 16 && c0z >= w.y && c0z < w.y + 16;
+            bool p1In = c0x >= w.x && c0x < w.x + dim && c0z >= w.y && c0z < w.y + dim;
             float apart = Vector2.Distance(new Vector2(p0.x, p0.z), new Vector2(pos.x, pos.z));
-            log.LogInfo($"p{K + 1} t {t - start:F1}: speed {step / 0.5f * 3.6f:F0} km/h, {travelled:F0} m, root {pos.y - ground:F2} m above ground, map powder {TerrainPainter.dge(new Vector3(pos.x, ground, pos.z)):F2}, flag {flags[K]}, sample {samples}, {(inWindow ? "inside" : "outside")} the painter window (origin {w}); player 1 {(p1In ? "inside" : "outside")}, {apart:F0} m apart");
+            log.LogInfo($"p{K + 1} t {t - start:F1}: speed {step / 0.5f * 3.6f:F0} km/h, {travelled:F0} m, root {pos.y - ground:F2} m above ground, map powder {TerrainPainter.dge(new Vector3(pos.x, ground, pos.z)):F2}, flag {flags[K]}, sample {samples}, {(inWindow ? "inside" : "outside")} the painter window (origin {w}, {dim} cells), tile {tile}; player 1 {(p1In ? "inside" : "outside")}, {apart:F0} m apart");
             if (t - start > 12) Api.Frame.Remove("slide");
         };
     }

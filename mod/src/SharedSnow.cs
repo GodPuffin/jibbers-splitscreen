@@ -1,10 +1,19 @@
-// Powder around more than one rider. The snow painter (TerrainPainter) keeps its tiles (where powder packs down under a
-// rider, which is what makes a slow rider sink in and bog down, and where tracks show) in a window of 16 x 16 cells of
-// 16 m, 256 m across, centred on the camera it follows: player 1's. A rider outside that window rides powder as if it
-// were packed snow. In splitscreen the window is centred on the riders instead: on all of them when they fit in it
-// (within about 190 m of each other), else on the largest group that fits, preferring groups with lower-numbered
-// players (player 1 first). It does that by moving the followed camera to that centre while the painter's LateUpdate
-// runs, and back at once: nothing renders from there.
+// Powder tracks around more than one rider. The snow painter (TerrainPainter) draws the tracks skis carve in powder only
+// in a window of 16 x 16 cells of 16 m, 256 m across, centred on the camera it follows: player 1's. A rider outside it
+// leaves no tracks, and their legs vanish into smooth snow. Riding is the same inside and outside the window (the same
+// speeds and depth in an A/B test, docs/NOTES.md, session 8): skis carve tiles wherever they go; the window only decides
+// which tiles are drawn.
+//
+// In a splitscreen game:
+// - The window is bigger: PowderWindow cells (64 by default, 1024 m). The painter reads its size (windowDim) once, in
+//   Awake, to size its window map, so a prefix there sets it; the painter is made with the map, after SPLITSCREEN is
+//   picked. Tiles still come from the same pool of 64, given out where skis carve and taken back oldest first, and the
+//   shaders read the window's size from the painter's global vector, so the size costs only the window map (no
+//   change in frame time measured).
+// - The window is centred on the riders: on all of them when they fit in it (within the window less 32 m on each
+//   side), else on the largest group that fits, preferring groups with lower-numbered players (player 1 first). It
+//   does that by moving the followed camera to that centre while the painter's LateUpdate runs, and back at once:
+//   nothing renders from there.
 using System;
 using HarmonyLib;
 using UnityEngine;
@@ -13,7 +22,8 @@ namespace JibbersSplitscreen
 {
     internal static class SharedSnow
     {
-        const string Limitation = "powder only packs down (riders sink in) within about 128 m of player 1's camera";
+        const string Limitation = "powder tracks show only within about 128 m of player 1's camera";
+        const string SizeLimitation = "powder tracks show only within the game's 256 m window, so riders more than about 190 m apart don't all leave them";
         const float Cell = 16f;
         // Room left around the riders inside the window, in metres on each side (the window moves in whole cells).
         const float Margin = 32f;
@@ -37,6 +47,34 @@ namespace JibbersSplitscreen
                 Plugin.L.LogInfo("snow: the painter's window is centred on the riders in splitscreen");
             }
             catch (Exception e) { Plugin.L.LogWarning($"couldn't set up powder around every rider: {e.Message}; {Limitation}"); }
+            InstallSize();
+        }
+
+        static void InstallSize()
+        {
+            try
+            {
+                var awake = AccessTools.Method(typeof(TerrainPainter), "Awake");
+                if (awake == null) { Plugin.L.LogWarning($"can't find TerrainPainter.Awake; {SizeLimitation}"); return; }
+                if (!InputRouter.ClaimCode(awake)) { Plugin.L.LogWarning($"TerrainPainter.Awake shares code with a method already patched; {SizeLimitation}"); return; }
+                Plugin.Patcher.Patch(awake, prefix: new HarmonyMethod(typeof(SharedSnow), nameof(BeforeAwake)));
+                Plugin.L.LogInfo($"snow: the painter's window is {Plugin.PowderWindow.Value} cells across in a splitscreen game");
+            }
+            catch (Exception e) { Plugin.L.LogWarning($"couldn't make the powder window bigger: {e.Message}; {SizeLimitation}"); }
+        }
+
+        // Before the painter sizes its window map from windowDim. Only in a game started from SPLITSCREEN.
+        public static void BeforeAwake(TerrainPainter __instance)
+        {
+            try
+            {
+                if (!Mode.On || __instance == null) return;
+                int want = Plugin.PowderWindow.Value, was = __instance.windowDim;
+                if (want <= was) return;
+                __instance.windowDim = want;
+                Plugin.L.LogInfo($"snow: the powder window is {want} cells of 16 m ({want * 16} m) in this game; the game's is {was}");
+            }
+            catch (Exception e) { Plugin.L.LogWarning($"couldn't make the powder window bigger: {e.Message}; {SizeLimitation}"); }
         }
 
         public static void BeforePaint(TerrainPainter __instance)
