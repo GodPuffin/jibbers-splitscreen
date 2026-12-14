@@ -1098,3 +1098,117 @@ The rest was found by reading the game's code (scratchpad disassembly and xref t
 ## Play test: rumble per gamepad (session 8, after the powder window)
 
 The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.cs`, session 7). Not reported on: gamepad reconnects, a respawn quieting the other player's rumble (`RagdollResetFinishedEvent`), and the powder window.
+
+## Installing without building: `install.ps1`, `install.sh` and `mod/release.ps1` (session 9; tested on fake game folders, and a clean install in the game)
+
+**Where Jibbers players get mods (2026-12-13):**
+- **mod.io**, through the game's own Mods menu. It has only content: skins, models, clothing, poses, maps, characters, tweaks and movesets. The game wouldn't load a DLL from there.
+- **[JibbersModLoader](https://github.com/jaxoncarelos/JibbersModLoader)** for code mods:
+  - a `version.dll` loader beside `Jibbers.exe`, with its own C# SDK on .NET 8 (not BepInEx, Il2CppInterop or Harmony);
+  - an in-game catalog (Options > Mods) with signed automatic updates;
+  - about 15 mods, among them Rumble, ChairLift and Hank Mod Pack (which has a join-spawn part).
+- **Its catalog:**
+  - It is curated: mods arrive as source through a "Submit a mod" issue, become a pull request into that repository, and are published when the maintainer merges them.
+  - Only plain C# built from its template is accepted, under GPL-3.0-only.
+  - Its list of checked game builds includes 27195833, the one this mod targets.
+- **Porting to it:** this mod has 29 Harmony patches in 15 files. Most of them would become typed detours there, since its simpler hooks take only methods that return nothing or a bool and have at most two non-float parameters, 12 per game. `docs/LOADER-PORT.md` maps each patch and dependency to the SDK and recommends not porting now:
+  - it would be a rewrite of about 11-16 sessions;
+  - the loader starts mods too late for the fourth Rewired player;
+  - the cost of several hundred detours, and two mods' detours on one method, are untested.
+
+  If a port is wanted, it starts with a one-session spike that answers those questions first.
+- **Its claims and our tests:**
+  - Its README says BepInEx and MelonLoader fail on this game. BepInEx be.793 works here once `UnityLogListening` is off (session 2).
+  - Nobody has tried running it alongside BepInEx.
+  - Its first start downloads its catalog and .NET runtime from GitHub, so testing with it means the game process goes online. Ask the user first.
+
+**The BepInEx download:**
+- URL: `https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip`, 34,339,235 bytes.
+- SHA-256: `5B63D7D0E92A2448CCD13B738FF95FF1CC1026C6D718555D4DF8E6C824953AC4`.
+- All 228 files in it match the copy installed on this PC that the mod was developed on.
+- The zip has no `BepInEx\config`, so extracting it over an install keeps the settings. `BepInEx.Core.dll` reports ProductVersion `6.0.0-be.793+dbc82f05…`, which the installer checks.
+
+**`install.ps1`** (repository root; runs under `irm … | iex`, as a script block, or with `-File`):
+- **Finding the game:** it looks in Steam's libraries (the registry's SteamPath and `libraryfolders.vdf`, then `appmanifest_4314170.acf` for the folder name). `-GameDir` and `JIBBERS_DIR` override that.
+- **Checks:** it refuses while `Jibbers` is running.
+- **BepInEx:**
+  - When `BepInEx\core\BepInEx.Unity.IL2CPP.dll` is missing, it installs BepInEx from the URL above after checking the hash.
+  - It refuses when the folder has a `winhttp.dll` but no BepInEx.
+  - When BepInEx is already there, it warns if the version isn't be.793 and keeps it.
+- **The setting:** it writes `UnityLogListening = false` into `BepInEx.cfg`. It creates the file if needed, replaces the value if the key is there, or adds a `[Logging]` section otherwise. The file is written as UTF-8 without a BOM, with CRLF line endings.
+- **The plugin:** it unpacks the release zip, replaces `BepInEx\plugins\JibbersSplitscreen\`, and warns when Steam's build id differs from `gameBuild` in the zip's `release.json`.
+- **Other loaders:** it warns when there's a `version.dll`, which is probably JibbersModLoader.
+- **Switches:** `-Disable` renames `winhttp.dll` to `winhttp.dll.disabled`, and `-Enable` or installing renames it back. `-Uninstall` removes only the plugin folder.
+- **Errors:** they print one red line. Under `iex` it never calls `exit`, which would close the player's window.
+
+**`mod/release.ps1`:** builds with `build.ps1 -NoInstall` and stages `obj\release\BepInEx\plugins\JibbersSplitscreen\`: the DLL, README.md, LICENSE and `release.json`, holding the version and game build from `Plugin.cs` and the BepInEx version. It zips that to `mod\bin\JibbersSplitscreen.zip` with `ZipFile.CreateFromDirectory`, so the zip's paths use `/`. With `-Publish`, it first checks that `gh` is there, that nothing is uncommitted or unpushed, and that tag `v<Version>` is new. Then it runs `gh release create`.
+
+**`install.sh`** (Linux and Steam Deck, where the game runs through Proton; `curl … | bash`, options after `bash -s --`):
+- **Same steps as `install.ps1`:** the same Windows BepInEx zip and hash, the same config edit (CRLF, as BepInEx itself writes under Wine), the same switches and refusals.
+- **Finding the game:** Steam's own folders (`~/.steam/steam`, `~/.steam/root`, `~/.local/share/Steam`, Flatpak `~/.var/app/com.valvesoftware.Steam/…`, Snap `~/snap/steam/…`), the `"path"` entries in their `libraryfolders.vdf`, then `appmanifest_4314170.acf`.
+- **Unpacking:** with `unzip`, else `bsdtar`, else `python3 -I -m zipfile`. Downloads use `curl`, else `wget`, and the hash `sha256sum`, else `shasum`.
+- **Checks:**
+  - "is the game running" is `pgrep -f Jibbers.exe`;
+  - the BepInEx version is read by finding `6.0.0-be.793` in `BepInEx.Core.dll`.
+- **Proton:** it loads BepInEx's `winhttp.dll` only with the launch option `WINEDLLOVERRIDES="winhttp=n,b" %command%`. The script prints that instead of editing Steam's `localconfig.vdf`. With BepInEx off (`winhttp.dll` renamed), the option can stay, and Wine uses its own winhttp.
+- **Safe to pipe:** everything runs from `main "$@"` on the last line, so a download cut short runs nothing.
+
+**`install.sh` tests:**
+- **Where:** WSL Ubuntu 24.04 (bash 5.2, no `unzip` or `bsdtar`, so the `python3` path), with a fake `HOME` holding a Steam folder, a `~/.steam/steam` symlink and a second library whose path has a space.
+- **What passed:**
+  - Every case from the PowerShell list.
+  - An unknown option and `--help`.
+  - The game-build warning, after changing the manifest's `buildid`.
+  - Piping into `bash -s` with and without options.
+  - The wrong-hash copy: nothing written, no temp folder left.
+- **Git Bash:** with `unzip` and `JIBBERS_DIR`, it installed the same 228 BepInEx files.
+
+**Tests (PowerShell 5.1 and 7, on a fake game folder in the scratchpad holding only a `Jibbers.exe`):**
+- **Fresh install:** downloaded BepInEx, checked the hash, extracted it, wrote the config and installed the plugin from the local zip.
+- **Repeat runs:**
+  - Running it again kept BepInEx and replaced the plugin.
+  - `-Disable` and `-Enable` worked, each twice in a row.
+  - Installing while BepInEx was off turned it back on.
+- **Config file:**
+  - A full CRLF `BepInEx.cfg` with `UnityLogListening = true` became `= false`, still all CRLF and with no BOM.
+  - A config without the key got a `[Logging]` section.
+- **Refusals:**
+  - two switches at once;
+  - a folder without `Jibbers.exe`;
+  - a zip that isn't a release;
+  - a foreign `winhttp.dll`;
+  - a wrong BepInEx hash (with a copy of the script whose hash was changed): nothing was written, and no temp folder was left.
+- **Warnings:** `version.dll` gave its warning.
+- **No release yet:** downloading the latest release reports "there's no release … yet". Piped into `iex` in both 5.1 and 7, the error left the shell open.
+- **Real game:** `-Enable` only, as a script block. It found `C:\Program Files (x86)\Steam\steamapps\common\Jibbers` through Steam, said BepInEx is already on, and changed nothing (the folder's file times were compared).
+- **release.ps1:** packed 0.2.0 for build 27195833 (four entries: the DLL, LICENSE, README.md, release.json). It was not published.
+
+**Clean install on the laptop (session 9, continued; the user allowed it):**
+- **Setup:** the game's BepInEx install was moved aside into `steamapps\common\Jibbers-bepinex-backup`: `BepInEx`, `dotnet`, `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version` and `changelog.txt`, 2,234 files. That left plain Jibbers.
+- **Install:** `install.ps1` was downloaded from the PR branch's raw URL (identical to the file in the repository) and run as a script block with `-Zip mod\bin\JibbersSplitscreen.zip`. It downloaded BepInEx, checked the hash, wrote a new `BepInEx.cfg` holding only `UnityLogListening = false`, and installed the plugin.
+- **First start (`restart.ps1`):** no crash.
+  - BepInEx logged "Generating interop assemblies" and generated 161.
+  - The prebuilt DLL loaded and found every member it looks for by signature.
+  - Rewired went from 3 to 4 players, and "added SPLITSCREEN to the PLAY menu" came about 80 s after the start.
+  - No warning or error lines, and no "Class::Init signatures have been exhausted".
+- **So:** writing the setting before BepInEx's first run is enough. The players' install needs no first start to make the config.
+- **Second start:** with SplitProbe built against the fresh interop, `nav.sh` went PLAY > SPLITSCREEN > Joyosa Park and joined player 2. The log showed:
+  - the lift seats shared 2 and 2;
+  - the friction passes per rider;
+  - player 2's grab prompt on their own camera and controls;
+  - no warnings or errors.
+  
+  Screenshot: two halves, P1 and P2, with player 2's outfit menu open.
+- **Restore:** the test install was deleted and the original moved back: 2,234 files, the same `BepInEx.cfg` and `jibbers.splitscreen.cfg` (hashes compared), the same plugins. The backup folder was removed. `obj\refs.rsp` was deleted so the next build lists the restored interop again.
+
+**Not tested yet:**
+- Running it from GitHub with no options. That needs a published release (the script itself came from GitHub in the test above).
+- The game on Linux or Steam Deck. Nobody has run the mod or BepInEx under Proton, and there's no Linux PC with the game here.
+- BepInEx together with JibbersModLoader.
+
+**Also:** a comment in `Plugin.cs` had `steamapps\a` turned into a BEL character. It now reads `steamapps\appmanifest_4314170.acf`.
+
+**Changes on this PC (session 9):**
+- BepInEx be.793 was downloaded seven times: into the scratchpad for the hash, by the PowerShell and Linux fresh-install and wrong-hash tests (the Linux ones in WSL's /tmp, removed afterwards), and by the clean install in the game. The installers' temp folders were removed.
+- The game folder was not changed by the fake-folder tests. The clean-install test moved its BepInEx install aside and back, as described above.
+- `mod\bin\JibbersSplitscreen.dll` and `JibbersSplitscreen.zip` were built. They are ignored by git.
