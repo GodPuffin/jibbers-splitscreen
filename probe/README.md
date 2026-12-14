@@ -15,6 +15,7 @@ probe\build\build.ps1                      # build and install the plugin (game 
 probe\build\run.ps1 riders                 # build a snippet, run it in the game, print its output
 probe\build\build.ps1 -Snippet x -CheckOnly # compile only
 probe\build\restart.ps1                    # restart the game windowed (1600x900), offline
+probe\build\keys.ps1 -Keys F8,Up,Enter     # focus the game and press keys (F8 first moves the keyboard to player 2)
 ```
 
 ```bash
