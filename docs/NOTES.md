@@ -869,7 +869,7 @@ Found by listing the game's callers of `Camera.main`, the types that hold a came
      - Every half second, check that each rider's joystick is still in `ReInput.controllers.Joysticks`.
      - A rider whose pad is gone waits for it. Its hardware id (`Joystick.hardwareIdentifier` or `deviceInstanceGuid`) is remembered.
      - A free pad with that id, or the first free pad pressed while someone waits, goes back to that rider.
-3. **A game update renames the obfuscated members.** (The load-time warning is in; the compiled-in names are still compiled in.)
+3. **A game update renames the obfuscated members.** (The load-time warning is in, and the main menu notice. Session 11 made sure a renamed one can't break the base game; the compiled-in names are still compiled in, listed by `tools\names.ps1`.)
    - Steam's `appmanifest_4314170.acf` says `buildid 27195833`. Steam updates the game on its own.
    - Most members are found by signature and log a warning when missing. The mod also uses some by name, compiled in:
      - `RagdollSpawner.yrf`, `yrd`, `yrk` and `yrc`, and `znv` (Drones);
@@ -1320,3 +1320,75 @@ The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.
 - The plugin build in `BepInEx\plugins\JibbersSplitscreen` was replaced by `mod\build.ps1` builds with this change.
 - The game was restarted several times and crashed twice from probes (scans, above).
 - `BepInEx\probe\out` has `charxref-out.txt`, `charxref-out-1.txt` and `charxref-out-2.txt`, and the screenshot `shot.png`.
+
+# Session 11: a game update can't break the base game; a notice on the main menu
+
+**Status: built, installed and tested in the game** (2026-12-13) with probes, on build 27195833: no game update was out to test against. Everything stayed in singleplayer: no networking code, no online servers, no Defender changes.
+
+**Request:** what happens when someone installs the mod on an updated game, and what updating it takes. Then: make sure an update can't break the game itself, and say on the main menu that the mod needs updating, in a way that keeps working after the update.
+
+## What a renamed member does (tested outside the game)
+
+- .NET binds a compiled-in member when it compiles the method that uses it. When the member is gone, the method throws before any of its code runs: `MissingMethodException` for a field (Il2CppInterop makes fields properties) and `TypeLoadException` for a type. Checked with a small program compiled against one assembly and run against a copy with the names changed. A check at the top of the method ("not in splitscreen: return") doesn't help, nor a `try` in the same method. The same read in a helper method, called inside the `try`, is caught.
+- A Harmony patch that throws takes the game's method with it in every game: the patched method's replacement stops before it calls the game's code. (From how Il2CppInterop's trampolines work, which catch and log the exception; not tested here.)
+- A patch whose parameter has a renamed type (`ref hv __0`): HarmonyX refuses it at `Patch` ("IL Compile Error"), and the game's method stays unpatched and works. The same patch with `ref` of a base type (`ref Base __0` on an `hv : Base` parameter) installs and replaces the argument, before and after the rename. Tested with BepInEx's own HarmonyX, run on the game's bundled .NET 6 runtime: BepInEx's MonoMod crashes on .NET 8 ("Internal CLR error").
+- A class whose static setup throws is unusable from then on: every use throws `TypeInitializationException`.
+
+## What was at risk (the build of 19c8813, before this change)
+
+`tools\names.ps1` found these. A game update renaming the name would break each in every game, splitscreen or not:
+- `SharedSnow.BeforePaint` (on `TerrainPainter.LateUpdate`) read `TerrainPainter.wet`: the game's snow painting would stop (no powder tracks) with an error every frame.
+- `Drones.BeforeHover` and `AfterHover` (on `RagdollSpawner.ftn`) read `RagdollSpawner.yrc`: the drone's spawn point selection would stop.
+- `Hooks.BeforeGearApply`, `Gear.KeepPieceOutfit`, `Cloth.KeepOutfit` and `Characters.KeepCharacter` took the outfit or character as its obfuscated type (`ref hv`, `ref ee`): their patches would fail at install. `BeforeGearApply`'s was installed in `Hooks.Install` without a `try`, so the plugin's load would stop there, with only the per-frame and `MjScene.LateUpdate` hooks in.
+- `Gear`'s static setup (`setBody = FindSetBody()`) named `ee`: `Gear` would be unusable, and since `Session.End` uses it, `Hooks.Run`'s error handler would throw from its catch block in the per-frame, physics and step hooks.
+
+## What changed
+
+- The four outfit and character patches take `ref Il2CppSystem.Object` and check the object against the type found at run time: `Gear.OutfitType` (`GearSpawner.Apply`'s parameter type) and `Characters.characterType` (the look setter's).
+- `TerrainPainter.wet`, `RagdollSpawner.yrc` and the character's name and id fields are read in `[NoInlining]` helper methods called inside the patches' `try`. `Gear.setBody` is looked up on first use.
+- `Hooks.Install` installs each part in its own `try` (`Step`), so one that fails leaves the others. `Hooks.Run`'s catch block ends the session inside its own `try`.
+- `tools\names.ps1` (`tools\Names.cs`) reads the built DLL's metadata. It lists the obfuscated game names compiled in (21 on this build) and where each is used. It then checks the entry points: patches (42), class setups (34) and `Plugin.Load`. It follows their calls outside catch blocks, including the static setup of each class they use. `mod\build.ps1` runs it with `-Check` and warns; `mod\release.ps1` refuses to pack when it fails. On the build of 19c8813 it reports all of the above; on this change, nothing. It needs a .NET runtime (6 or later) on the PATH.
+- `UpdateNotice`: when Steam's build isn't `GameBuild`, a band at the top of the screen says which build the mod was made for, which this is, and where to look for a newer version. It shows while the `MainMenu` scene is loaded, or in every scene if no scene of that name turned up in the first minute. It uses only Unity's UI and TextMeshPro, scene names as strings, and its own postfix on `EventSystem.Update`, and takes the font from any text on screen. The `UpdateNotice` setting turns it off. `Plugin.CheckGameBuild` now returns the build when it differs.
+
+## Tests (Joyosa Park, two players)
+
+- **Build:** "game-update check: no patch, class setup or plugin load uses an obfuscated game name outside a try".
+- **Load:** every part installed as before, with no warnings, and "game build 27195833, the one this mod was written for", so no notice.
+- **Notice:** probe `updatenotice` installs it as if the game were build 12345678. It showed at the top of the title screen ("Press any button") in the game's font, readable and over the sky, and logged "showing the game update notice on the main menu". It was gone in Joyosa Park.
+- **Outfit guards** with the new parameter type: player 2 in another outfit (`outfits4`), then probe `keepguards` ran `GearSpawner.Apply`, `CustomizablePiece.dyu` and `ClothManager.doh` on player 2's rider with player 1's outfit. The log said "player 2 keeps their own outfit when the game changes player 1's", "player 2's ski skin and gear colours stay theirs …" and "player 2's jacket and trousers stay theirs …", and player 2's cloth kept their own outfit. `GearSpawner` and the pieces have no outfit field to read back.
+- **Character guard:** `charswap` started the change to Character 11 on player 2. The log said "player 2 keeps their own character when the game changes player 1's", the coroutine's next step ran `ewa("Character 2")`, and player 2 still had Character 2 (`chars`). So the argument replaced through the base-typed `ref` reaches the game's method.
+- **Snow:** "snow: first window centred on more than player 1 (players mask 3, …)", with the camera read through the new helper.
+- **Drone hover:** probe `hovercheck` ran `ftn` for both players through the hover patches, with no warning.
+- No errors or exceptions in the log.
+
+## Not tested
+
+- **A real game update:** none was out. What a renamed member does was tested only outside the game (above).
+- **The notice's fallback** (no `MainMenu` scene), and the `UpdateNotice = false` setting.
+- **SINGLEPLAYER** after this change. Player 1's gear in the splitscreen game went on through the changed `GearSpawner.Apply` prefix, which returns at once outside splitscreen.
+
+## After a game update
+
+1. Let Steam update the game. Start it once with BepInEx (`probe\build\restart.ps1`): BepInEx regenerates `BepInEx\interop`, which takes a few minutes. The log shows the build warning, and a "can't find …" or "couldn't set up …" warning for each signature or string lookup that failed. Close the game.
+2. `mod\build.ps1 -NoInstall`: the compile errors are the compiled-in names that are gone. `tools\names.ps1` lists all of them, with where each is used.
+3. Find each again with probes, from what this file says about it (its type, what it does, what calls it), and change the names. Set `GameBuild` in `Plugin.cs` to the new build and raise `Version`.
+4. Test with `nav.sh` (SPLITSCREEN, Joyosa Park, join), go through the features, and check SINGLEPLAYER. Add a section here.
+5. `mod\release.ps1 -Publish`. Players get it by running the installer again; the mod doesn't update itself.
+6. If BepInEx itself fails on the new build (a new Unity version), a newer BepInEx build is needed: its version, URL and SHA-256 in `install.ps1` and `install.sh`, and `bepinex` in `mod\release.ps1`.
+
+## Probes added (session 11)
+
+- `updatenotice`: shows the game update notice as if the game were another build.
+- `keepguards`: runs the game's three outfit methods on player 2's rider with player 1's outfit, and reports what each part holds.
+- `hovercheck`: runs each player's spawn pick (`ftn`) through the mod's hover patches.
+
+## Release
+
+`Version` is now 0.3.0, for a release with this change and session 10's character choice.
+
+## Changes on this PC (session 11)
+
+- The plugin in `BepInEx\plugins\JibbersSplitscreen` is a `mod\build.ps1` build with this change (version 0.3.0).
+- The game was started once and closed.
+- `obj\names` holds the compiled check (ignored by git). The session's scratchpad holds a copy of the game's .NET 6 runtime for the HarmonyX test, outside the repository.
+- `BepInEx\probe\out` has the new probes' outputs and two screenshots in `shot.png` (the last is the splitscreen game).

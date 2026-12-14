@@ -83,7 +83,7 @@ namespace JibbersSplitscreen
             if (!installed || broken || !Session.Shared || __instance == null) return;
             try
             {
-                var cam = __instance.wet;
+                var cam = PainterCamera(__instance);
                 if (cam == null) return;
                 int n = 0;
                 for (int k = 0; k < Session.Max; k++)
@@ -121,6 +121,11 @@ namespace JibbersSplitscreen
         }
 
         // Runs even if LateUpdate threw, and passes the exception on.
+        // The camera the painter follows (wet in build 27195833). In its own method, so a game update that renames it
+        // throws in BeforePaint's try, and the game's own painting still runs (tools\Names.cs).
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static Component PainterCamera(TerrainPainter painter) => painter.wet;
+
         public static Exception AfterPaint(Exception __exception)
         {
             if (moved)

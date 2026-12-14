@@ -29,6 +29,7 @@ obfuscated code, MuJoCo physics, Rewired input and FMOD audio. Read `README.md` 
 - Each source file starts with a comment saying what it does and why. Keep those comments current.
 - Log in plain sentences, and log a repeated event only once (see `Plugin.L` uses).
 - Settings go through `Config.Bind` in `Plugin.cs`, and the README's table lists them.
+- A game update must never break the base game, only parts of splitscreen. So a Harmony patch, a class's static setup and `Plugin.Load` never use an obfuscated game name (`hv`, `yrc`, ...) outside a `try`, not even after an early return: put it in a `[NoInlining]` helper called inside the `try`, and type patch parameters by a base class (`ref Il2CppSystem.Object`). `mod\build.ps1` checks this with `tools\names.ps1 -Check`; fix every warning it gives.
 - After a change, add findings, test results and anything that crashed the game to `docs/NOTES.md`, in a new section for the session.
 
 ## Things that crash the game

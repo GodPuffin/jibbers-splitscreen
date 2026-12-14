@@ -187,14 +187,15 @@ namespace JibbersSplitscreen
             catch (Exception e) { Plugin.L.LogWarning($"couldn't guard ClothManager.{dressMethod.Name}: {e.Message}"); }
         }
 
-        public static bool KeepOutfit(ClothManager __instance, ref hv __0)
+        // The outfit is typed by its base class: its own type is obfuscated, so a game update renames it (tools\Names.cs).
+        public static bool KeepOutfit(ClothManager __instance, ref Il2CppSystem.Object __0)
         {
             try
             {
                 if (dressing || __instance == null) return true;
                 int k = -1;
                 for (int i = 1; i < Max; i++) if (cloths[i] != null && cloths[i].Pointer == __instance.Pointer) k = i;
-                if (k < 1 || !(wearing[k] is hv mine) || Gear.Same(__0, mine)) return true;
+                if (k < 1 || !(wearing[k] is Il2CppSystem.Object mine) || !Gear.IsOutfit(mine) || Gear.Same(__0, mine)) return true;
                 if (!outfitKeptLogged) { outfitKeptLogged = true; Plugin.L.LogInfo($"player {k + 1}'s jacket and trousers stay theirs when the game changes player 1's outfit (logged once)"); }
                 object now = null;
                 try { now = outfitField.GetValue(__instance); } catch { }
