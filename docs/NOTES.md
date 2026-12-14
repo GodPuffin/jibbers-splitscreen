@@ -1239,3 +1239,84 @@ The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.
 - The game folder was not changed by the fake-folder tests. The clean-install test moved its BepInEx install aside and back, as described above.
 - `mod\bin\JibbersSplitscreen.dll` and `JibbersSplitscreen.zip` were built. They are ignored by git.
 - The game's `BepInEx\plugins\JibbersSplitscreen` now holds the v0.2.0 release (DLL, README.md, LICENSE, release.json) instead of a `build.ps1` build. The next `mod\build.ps1` replaces the DLL; the other three files are ignored by BepInEx.
+
+# Session 10: joined players pick their character
+
+**Status: built, installed and tested in the game** (2026-12-13), with probes and with keys sent to the game through the F8 testing aid. No gamepad was connected. Everything stayed in singleplayer: no networking code, no online servers, no Defender changes.
+
+**Request:** joined players could pick an outfit, but not their character.
+
+## How the game keeps characters
+
+- **The character type** is `ee` (build 27195833): what the character creator saves (face, hair, skin tone, character models such as hats, and body shape values).
+- **Saved characters:** `pp.blme` holds them in the game's order, and `pp.baun` holds them by id. `pp.blmf` is player 1's current one.
+- **Fields:** `wia` is the name and `whz` the id (getters `blay` and `blax`). `wit` lists the character models, `wid` is the body data, and about 30 floats are body shape values.
+- **Each rider has its own copy:** `BaseRagdollController.xyi` (also `blej`) is a copy of its character, not the saved object. At join, `Gear.GiveBody` gives player 2 a copy of player 1's (`evw(ee, false)`).
+- **On this PC's save** (probe `charbody`): Character 11, Character 2 and Default. They differ only in look: `wic` (0.5 or 0.283, probably skin tone) and the models (Character 11 has one, a wooden log over the head and torso). Every body shape value was the default on all three.
+- **Where the game changes characters:** only on CUSTOMIZE. The phone menu has no CUSTOMIZE (session 6), so in a level player 1 never changes character through the game.
+
+## What the game's character change does (probes `charxref`, `charswap`)
+
+- `BaseRagdollController.ewg(CharacterChangeEvent)` stops the change that is running (the `Coroutine` field `xyh`) and starts the coroutine `ewc(ee)`. The event handler runs for every rider (session 4: its parameter can't go through a patch).
+- **Watched** (`charswap` started `ewc` on player 2 and logged postfixes): about 10 frames later the coroutine called `evw(character, true)`, which called `ewa(character)`. Nothing else watched ran: no `evy`, `evz`, `ewb` or `ClothManager.dpo`, and no MuJoCo rebuild. Player 2 then had Character 11's log model, and player 1 was unchanged.
+- **Forward scans** (`charxref`):
+  - `evw(ee, bool)` → `ewa`, a serialized compare (`bwz.rsx`, `SequenceEqual`) and `ee.din()` (a copy).
+  - `ewa(ee)` → `SegmentSki.ekt(ee)`, `evr` (skin colour), `ix.eyl(Color, ee)` and `GearSpawner.ech(ee, jc, Material)`. This is the look.
+  - `evy(ee, bool)` → the body shape: `jc.Apply(jw, BodyData)`, `SegmentSki.ejo(ee, float)`, `Pole.ehe`, `ix.eyj(jc)` and others. `jc` keeps sizes of `MjGeom`s, so a shape change would need a physics rebuild.
+  - `evz(ee)` → `evy` and `ewa`. `ewb()` → `ee.din()`, `evy`, `GearSpawner.ebx()` and `buv.rab`.
+  - `ClothManager.dql(BodyShapeChangedEvent)` → `Array.Clear`, `dpo()` (set up around its rider again) and `doh(hv, bool)` (dress again).
+
+## What was added
+
+- **`Characters.cs`:**
+  - `Saved()` lists the saved characters from `pp.blme`, or from `pp.baun` if that's empty. Repeated names are numbered, as for outfits.
+  - `Become(k, character)` runs the game's change on rider k, as rider k: it stops the running change and starts the coroutine, as `ewg` does. The coroutine is found by signature (the one method taking `ee` and returning `IEnumerator`), and the `Coroutine` field by type. Without the coroutine it calls `evw(character, true)` directly. Log: "player 2 picked Character 11 as their character".
+  - A prefix on `evw` (by name, as `Gear` already used it) keeps a joined rider's look in that player's character when another character comes in. Log: "player 2 keeps their own character when the game changes player 1's (logged once)". It checks `HasUnpatchableParameter` and `ClaimCode` first.
+  - Characters are compared by id, as riders hold copies.
+- **`Menus.cs`:**
+  - Two tabs, CHARACTER and OUTFIT, each ending with Leave game. Left and right switch tabs: the D-pad (`UI Left`, `UI Right`) or the bumpers (`UI TabLeft`, `UI TabRight`, read only if the game has them); A/D or the arrows on the keyboard.
+  - The menu opens on CHARACTER, and the current character is marked "current".
+  - Picking a character or outfit now leaves the menu open, so a player can pick both. B (Backspace) closes it. Before, picking an outfit closed it.
+  - The panel is as tall as the longer tab.
+- **Other files:** `Session` records the joining player's character (`Characters.Join`) and forgets it on leave and at the end (`Characters.Forget`). `Gear.RiderOf` is now internal.
+- **README:** the features list and the controls table mention characters.
+- **`probe/build/keys.ps1`:** focuses the game and presses keys. `keybd_event` with only the virtual key didn't reach the game (Rewired reads raw input). With the scan code it does.
+
+## Tests (Joyosa Park, two players, keyboard on player 2 through F8)
+
+- **At join:** player 2's menu opened on CHARACTER with "Character 2 current" (player 1's). Log: "player 2's menu is open (3 saved characters, 6 saved outfits)".
+- **Picking a character** (Up, Enter): "player 2 picked Character 11 as their character". Player 2 got the log model, "current" moved to Character 11, and player 1 was unchanged.
+- **The outfit tab** (Right, Down, Enter): "dressed player 2 (picked Outfit 6)" and "dressed player 2's cloth garments". The character stayed.
+- **Backspace** closed the menu. After a respawn player 2 still had both.
+- **The guard:** `charswap` started the game's change coroutine on player 2 with Default, as player 1's change event would. The log said "player 2 keeps their own character when the game changes player 1's", and player 2 still had Character 11 (probe `chars`).
+- **Player 1's change:** the coroutine on player 1 with Default. Player 1 became Default, and player 2 kept Character 11.
+- **Leave and rejoin:** the new player 2 started as Default, player 1's character then, marked "current".
+- **The keyboard help line** ran to the panel's edges. It's shorter now ("Arrows: choose, tab   Enter: pick   Backspace: done"), and fits.
+- No warnings, errors or exceptions in the log.
+
+## Not tested
+
+- **Gamepad:** switching tabs with the D-pad or the bumpers. No pad was connected.
+- **Characters with a different body shape, or ski and pole sizes,** from player 1's. On this save all three had the default shape. The game's change may then also call `evy`, which would need a physics rebuild and a cloth refit (`ClothManager.dql`). Or the joined player may keep player 1's shape. To test: make a character with a changed shape on CUSTOMIZE, pick it for player 2, and look for `evy` with `charswap`.
+- **Three or four players** picking characters.
+- **Player 1 changing character in a level through the game:** the game has no way to.
+
+## Dangers (session 10)
+
+- **`XrefScanner` on `CharacterCustomizationMenu.Edit`** crashed the game.
+- **`XrefScanner` on `BaseRagdollController.ewg`** crashed it on the second run, though the first run scanned it. An earlier run never finished `BaseRagdollController+it.MoveNext` (the coroutine's body); that game was gone afterwards. Scans of these methods aren't reliable. Watch them with postfixes instead (`charswap`).
+- **Two sessions using the game at once:** another Claude session tested in the same install during this one. `restart.ps1` closes any running game, and probes run in whichever game picks them up. Check for a running game and queued probes before starting.
+
+## Probes added (session 10)
+
+- `chars`: the saved characters, and each rider's copy and which saved one it is.
+- `charbody`: every field of each saved character and rider copy, side by side, with differences marked.
+- `charxref`: forward scans of the character methods (see Dangers).
+- `charswap`: starts the game's change coroutine on rider `K` with character `Pick`, and logs what runs for 15 s.
+- `uiactions`: which UI input actions the game has.
+
+## Changes on this PC (session 10)
+
+- The plugin build in `BepInEx\plugins\JibbersSplitscreen` was replaced by `mod\build.ps1` builds with this change.
+- The game was restarted several times and crashed twice from probes (scans, above).
+- `BepInEx\probe\out` has `charxref-out.txt`, `charxref-out-1.txt` and `charxref-out-2.txt`, and the screenshot `shot.png`.

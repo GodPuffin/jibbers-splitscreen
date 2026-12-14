@@ -612,6 +612,7 @@ namespace JibbersSplitscreen
                 try { Drones.Leave(k); } catch (Exception e) { Plugin.L.LogError(e); }
                 try { DestroyCamera(r); } catch (Exception e) { Plugin.L.LogError(e); }
                 Gear.Forget(k);
+                Characters.Forget(k);
                 try { if (Alive(r.Root)) Subscriptions.RemoveOwnedBy(r.Root); } catch (Exception e) { Plugin.L.LogError(e); }
             }
             try { Cloth.End(); } catch (Exception e) { Plugin.L.LogError(e); }
@@ -725,6 +726,7 @@ namespace JibbersSplitscreen
             ShareSpawnPoints(r0, r, true);
             var outfit = Gear.CurrentOutfit();
             Gear.Dress(r0.Root, r.Root, outfit, k);
+            Characters.Join(k);
             InputRouter.AddCamera(r.Cam, k);
             Cloth.Join(k, r0.Ragdoll, r.Ragdoll, statics, Cloth.PlayerOneOutfit() ?? outfit);
             FindExtras(r);
@@ -826,6 +828,7 @@ namespace JibbersSplitscreen
                 statics?.RemoveRider(k);
                 InputRouter.RemoveRider(k);
                 Gear.Forget(k);
+                Characters.Forget(k);
                 r.Phys.Track(null);
                 riders[k] = null;
             }

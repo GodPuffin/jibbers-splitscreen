@@ -11,8 +11,8 @@ during a game by pressing a button on a gamepad.
 
 ## Features
 
-- **Up to four players**, each with their own camera, part of the screen, HUD (speed, spawn point, trick announcer), outfit, ski skin and cloth simulation.
-- **Join and leave mid-game**: any free gamepad joins; each player's own menu (Back/View) picks a saved outfit or leaves.
+- **Up to four players**, each with their own camera, part of the screen, HUD (speed, spawn point, trick announcer), character, outfit, ski skin and cloth simulation.
+- **Join and leave mid-game**: any free gamepad joins; each player's own menu (Back/View) picks a saved character and a saved outfit, or leaves.
 - **Per-player respawn**: holding Start respawns only that player. Other riders keep their physics state, welds and grab anchors.
 - **Spawn drone per player** (D-pad up) to pick a spawn marker.
 - **Shared world per rider**: ski friction, powder, and props such as rails and trees work for every rider, not only player 1. Powder tracks show for riders up to about 960 m apart (`PowderWindow`), not only near player 1.
@@ -88,7 +88,7 @@ curl -fsSL https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/
 |---|---|---|
 | Start | PLAY > **SPLITSCREEN**, pick a map | |
 | Join | any button on a free gamepad | **F9** adds a test player |
-| Player menu (outfits, leave) | Back/View | Backspace, when the keyboard drives a joined player |
+| Player menu (characters, outfits, leave) | Back/View; D-pad or bumpers left/right switch between characters and outfits, A picks, B closes | Backspace, when the keyboard drives a joined player; arrows, Enter |
 | Spawn drone | D-pad up; Select Spawn respawns there | Alt+Up, then 0 |
 | Respawn | hold Start | hold R |
 | Remove last player | Leave game in their menu | **F10** |

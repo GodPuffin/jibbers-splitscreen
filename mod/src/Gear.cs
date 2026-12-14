@@ -41,8 +41,8 @@ namespace JibbersSplitscreen
 
         static readonly bool[] kept = new bool[RiderStatics.Max];
 
-        // The joined rider a GearSpawner (or a gear piece) belongs to, or -1.
-        static int RiderOf(Component part)
+        // The joined rider a GearSpawner (or a gear piece, or any other part of a rider) belongs to, or -1.
+        internal static int RiderOf(Component part)
         {
             if (part == null) return -1;
             for (int k = 1; k < Session.Max; k++)
@@ -190,7 +190,8 @@ namespace JibbersSplitscreen
 
         // The game gives the local rider its body data (character creator: hair, face, skin, body shape) when it spawns
         // it; a joined rider's copy of the prefab has none and showed the bare default body. BaseRagdollController.evw(ee,
-        // bool) in build 27195833 takes a copy of player 1's. (The jacket and trousers are cloth, which Cloth adds.)
+        // bool) in build 27195833 takes a copy of player 1's. (The jacket and trousers are cloth, which Cloth adds. The
+        // player can pick another saved character from their menu: Characters.)
         static readonly MethodInfo setBody = FindSetBody();
 
         static MethodInfo FindSetBody()
