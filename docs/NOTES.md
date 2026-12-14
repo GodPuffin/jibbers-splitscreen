@@ -1099,7 +1099,7 @@ The rest was found by reading the game's code (scratchpad disassembly and xref t
 
 The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.cs`, session 7). Not reported on: gamepad reconnects, a respawn quieting the other player's rumble (`RagdollResetFinishedEvent`), and the powder window.
 
-## Installing without building: `install.ps1`, `install.sh` and `mod/release.ps1` (session 9; tested on a fake game folder, not yet in the game)
+## Installing without building: `install.ps1`, `install.sh` and `mod/release.ps1` (session 9; tested on fake game folders, and a clean install in the game)
 
 **Where Jibbers players get mods (2026-12-13):**
 - **mod.io**, through the game's own Mods menu. It has only content: skins, models, clothing, poses, maps, characters, tweaks and movesets. The game wouldn't load a DLL from there.
@@ -1183,15 +1183,32 @@ The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.
 - **Real game:** `-Enable` only, as a script block. It found `C:\Program Files (x86)\Steam\steamapps\common\Jibbers` through Steam, said BepInEx is already on, and changed nothing (the folder's file times were compared).
 - **release.ps1:** packed 0.2.0 for build 27195833 (four entries: the DLL, LICENSE, README.md, release.json). It was not published.
 
+**Clean install on the laptop (session 9, continued; the user allowed it):**
+- **Setup:** the game's BepInEx install was moved aside into `steamapps\common\Jibbers-bepinex-backup`: `BepInEx`, `dotnet`, `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version` and `changelog.txt`, 2,234 files. That left plain Jibbers.
+- **Install:** `install.ps1` was downloaded from the PR branch's raw URL (identical to the file in the repository) and run as a script block with `-Zip mod\bin\JibbersSplitscreen.zip`. It downloaded BepInEx, checked the hash, wrote a new `BepInEx.cfg` holding only `UnityLogListening = false`, and installed the plugin.
+- **First start (`restart.ps1`):** no crash.
+  - BepInEx logged "Generating interop assemblies" and generated 161.
+  - The prebuilt DLL loaded and found every member it looks for by signature.
+  - Rewired went from 3 to 4 players, and "added SPLITSCREEN to the PLAY menu" came about 80 s after the start.
+  - No warning or error lines, and no "Class::Init signatures have been exhausted".
+- **So:** writing the setting before BepInEx's first run is enough. The players' install needs no first start to make the config.
+- **Second start:** with SplitProbe built against the fresh interop, `nav.sh` went PLAY > SPLITSCREEN > Joyosa Park and joined player 2. The log showed:
+  - the lift seats shared 2 and 2;
+  - the friction passes per rider;
+  - player 2's grab prompt on their own camera and controls;
+  - no warnings or errors.
+  
+  Screenshot: two halves, P1 and P2, with player 2's outfit menu open.
+- **Restore:** the test install was deleted and the original moved back: 2,234 files, the same `BepInEx.cfg` and `jibbers.splitscreen.cfg` (hashes compared), the same plugins. The backup folder was removed. `obj\refs.rsp` was deleted so the next build lists the restored interop again.
+
 **Not tested yet:**
-- A clean first start with the config written before BepInEx's first run. It should skip the crash, because BepInEx keeps a value it finds in the file, but the game hasn't been started that way.
-- Running it from GitHub. That needs the script on `main` and a published release.
+- Running it from GitHub with no options. That needs a published release (the script itself came from GitHub in the test above).
 - The game on Linux or Steam Deck. Nobody has run the mod or BepInEx under Proton, and there's no Linux PC with the game here.
 - BepInEx together with JibbersModLoader.
 
 **Also:** a comment in `Plugin.cs` had `steamapps\a` turned into a BEL character. It now reads `steamapps\appmanifest_4314170.acf`.
 
 **Changes on this PC (session 9):**
-- BepInEx be.793 was downloaded six times: into the scratchpad for the hash, and by the PowerShell and Linux fresh-install and wrong-hash tests (the Linux ones in WSL's /tmp, removed afterwards). The installers' temp folders were removed.
-- The game folder was not changed.
+- BepInEx be.793 was downloaded seven times: into the scratchpad for the hash, by the PowerShell and Linux fresh-install and wrong-hash tests (the Linux ones in WSL's /tmp, removed afterwards), and by the clean install in the game. The installers' temp folders were removed.
+- The game folder was not changed by the fake-folder tests. The clean-install test moved its BepInEx install aside and back, as described above.
 - `mod\bin\JibbersSplitscreen.dll` and `JibbersSplitscreen.zip` were built. They are ignored by git.
