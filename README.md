@@ -141,6 +141,7 @@ The version and the game build come from `Version` and `GameBuild` in `mod/src/P
 | `probe/` | SplitProbe, a dev plugin that runs C# snippets inside the running game; used for every investigation and test (see `probe/README.md`) |
 | `tools/env.ps1` | Game path, compiler and reference list, shared by the scripts |
 | `docs/NOTES.md` | Development notes: how the game works inside, what was tried, test results, and things that crash the game |
+| `docs/LOADER-PORT.md` | What porting the mod to JibbersModLoader's SDK would take, and why not now |
 
 ## Status and limits
 

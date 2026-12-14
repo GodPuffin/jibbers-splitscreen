@@ -1111,7 +1111,12 @@ The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.
   - It is curated: mods arrive as source through a "Submit a mod" issue, become a pull request into that repository, and are published when the maintainer merges them.
   - Only plain C# built from its template is accepted, under GPL-3.0-only.
   - Its list of checked game builds includes 27195833, the one this mod targets.
-- **Porting to it:** this mod has 29 Harmony patches in 15 files. Most of them would become typed detours there, since its simpler hooks take only methods that return nothing or a bool and have at most two non-float parameters, 12 per game.
+- **Porting to it:** this mod has 29 Harmony patches in 15 files. Most of them would become typed detours there, since its simpler hooks take only methods that return nothing or a bool and have at most two non-float parameters, 12 per game. `docs/LOADER-PORT.md` maps each patch and dependency to the SDK and recommends not porting now:
+  - it would be a rewrite of about 11-16 sessions;
+  - the loader starts mods too late for the fourth Rewired player;
+  - the cost of several hundred detours, and two mods' detours on one method, are untested.
+
+  If a port is wanted, it starts with a one-session spike that answers those questions first.
 - **Its claims and our tests:**
   - Its README says BepInEx and MelonLoader fail on this game. BepInEx be.793 works here once `UnityLogListening` is off (session 2).
   - Nobody has tried running it alongside BepInEx.
