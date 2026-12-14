@@ -1201,8 +1201,34 @@ The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.
   Screenshot: two halves, P1 and P2, with player 2's outfit menu open.
 - **Restore:** the test install was deleted and the original moved back: 2,234 files, the same `BepInEx.cfg` and `jibbers.splitscreen.cfg` (hashes compared), the same plugins. The backup folder was removed. `obj\refs.rsp` was deleted so the next build lists the restored interop again.
 
+**Release v0.2.0 and the one-liner from `main` (session 9, after the merge):**
+- **Release:** `mod\release.ps1 -Publish` created v0.2.0 on `main` (4fe6133), with `JibbersSplitscreen.zip` (100,823 bytes). `releases/latest/download/JibbersSplitscreen.zip` serves that same zip, and its `release.json` reads 0.2.0, build 27195833, be.793.
+- **One-liner on the laptop:** Windows PowerShell 5.1, given `irm …/main/install.ps1 | iex` as if typed at its prompt, worked on the real game (game closed):
+  - it said BepInEx was already installed and downloaded the latest release;
+  - the plugin folder then held the release's four files, with the DLL identical to the release build;
+  - `BepInEx.cfg` and the other plugins were unchanged.
+
+  Running the same text with `-EncodedCommand` also worked.
+- **The bare `-Command` form fails here:** `powershell.exe -NoProfile -Command "irm …/install.ps1 | iex"` stops with `iex : At line:1 char:7 + param( … Missing ')' in function parameter list`. It is repeatable, and nothing is installed. It fails the same way:
+  - from Claude's sandboxed shell;
+  - from a PowerShell 7.6 Terminal-panel tab outside the sandbox;
+  - with `JIBBERS_DIR` pointing at a folder that doesn't exist, so the game folder plays no part.
+- **What doesn't fail:**
+  - anything added to that command line: `; 'x'` after it, `try { … }`, `-NoExit`, `-ExecutionPolicy RemoteSigned` or `Unrestricted`;
+  - `(irm …) | iex`, `iex (irm …)`, `(iwr -UseBasicParsing …).Content | iex`;
+  - a local copy through `Get-Content -Raw | iex`.
+- **What was ruled out:** in that form `irm` passes one string of 12,801 characters to `iex`, and `Parser.ParseInput` finds no errors in it.
+- **Not found:** the cause. The reported `char:166` doesn't fit the 88-character command, so 5.1 seems to run more than it was given.
+- **Not testable here:** starting it through `cmd.exe`, `Start-Process`, or `-ExecutionPolicy Bypass` with this command. This laptop refuses those launches ("Access is denied").
+- **The user's own tests:**
+  - They pasted the one-liner into Windows PowerShell opened from the Start menu. It worked.
+  - In Command Prompt, with `JIBBERS_DIR` set to a folder that doesn't exist, they ran `powershell -c "irm …/install.ps1 | iex"`. Windows refused to start it ("Access is denied."), twice.
+  
+  So the refusals come from something on this PC, not Claude's sandbox. Whether `cmd` users hit the parse error is still unknown. The user judged it minor: the README's way works.
+- **For players:** typing the one-liner at a PowerShell prompt, as the README says, works. If a player reports this parse error from `powershell -c "…"`, have them use `iex (irm …)` instead.
+- **Another session used the game at the same time:** it started the game at 9:07 PM, between two of these runs. That run loaded the release DLL and picked SPLITSCREEN. It isn't the cause of the parse error, which needs no game. A second one-liner run, at about 9:10 PM, reinstalled the same release files.
+
 **Not tested yet:**
-- Running it from GitHub with no options. That needs a published release (the script itself came from GitHub in the test above).
 - The game on Linux or Steam Deck. Nobody has run the mod or BepInEx under Proton, and there's no Linux PC with the game here.
 - BepInEx together with JibbersModLoader.
 
@@ -1212,3 +1238,4 @@ The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.
 - BepInEx be.793 was downloaded seven times: into the scratchpad for the hash, by the PowerShell and Linux fresh-install and wrong-hash tests (the Linux ones in WSL's /tmp, removed afterwards), and by the clean install in the game. The installers' temp folders were removed.
 - The game folder was not changed by the fake-folder tests. The clean-install test moved its BepInEx install aside and back, as described above.
 - `mod\bin\JibbersSplitscreen.dll` and `JibbersSplitscreen.zip` were built. They are ignored by git.
+- The game's `BepInEx\plugins\JibbersSplitscreen` now holds the v0.2.0 release (DLL, README.md, LICENSE, release.json) instead of a `build.ps1` build. The next `mod\build.ps1` replaces the DLL; the other three files are ignored by BepInEx.
