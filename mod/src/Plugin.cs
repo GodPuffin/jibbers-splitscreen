@@ -69,7 +69,7 @@ namespace JibbersSplitscreen
             Log.LogInfo($"Jibbers Splitscreen {Version} loaded. Pick PLAY > SPLITSCREEN, then press a button on a gamepad to join.");
         }
 
-        // Steam keeps the installed build in steamappsppmanifest_4314170.acf, two folders above the game's own.
+        // Steam keeps the installed build in steamapps\appmanifest_4314170.acf, two folders above the game's own.
         static void CheckGameBuild()
         {
             try

@@ -22,12 +22,65 @@ during a game by pressing a button on a gamepad.
 
 ## Install
 
-1. Install **BepInEx 6.0.0-be.793, Unity IL2CPP, win-x64** from [builds.bepinex.dev](https://builds.bepinex.dev/projects/bepinex_be) into the Jibbers folder (`steamapps\common\Jibbers`).
-2. Start the game once so BepInEx generates `BepInEx\interop`, then close it.
-3. In `BepInEx\config\BepInEx.cfg`, set `[Logging] UnityLogListening = false`. With it on, BepInEx crashes at startup on this Unity build.
-4. Build the plugin (below). `mod\build.ps1` copies it to `BepInEx\plugins\JibbersSplitscreen\`.
+### Windows
 
-To turn BepInEx off, for example before playing online, rename `winhttp.dll` in the game folder.
+Close the game, then run this in PowerShell:
+
+```powershell
+irm https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/install.ps1 | iex
+```
+
+[`install.ps1`](install.ps1) finds Jibbers through Steam, then:
+- installs **BepInEx 6.0.0-be.793** (Unity IL2CPP, win-x64) from [builds.bepinex.dev](https://builds.bepinex.dev/projects/bepinex_be) if it isn't there yet. It checks the download against the SHA-256 of the build the mod was tested with.
+- sets `[Logging] UnityLogListening = false` in `BepInEx\config\BepInEx.cfg`. With it on, BepInEx crashes at startup on this Unity build.
+- copies the plugin from the latest [release](https://github.com/GodPuffin/jibbers-splitscreen/releases) to `BepInEx\plugins\JibbersSplitscreen\`.
+
+Run it again to update. The first start after BepInEx is installed takes a few minutes longer while BepInEx prepares the game's code.
+
+To pass an option, run the installer as a script block:
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/install.ps1))) -Disable
+```
+
+A downloaded copy also works: `powershell -ExecutionPolicy Bypass -File install.ps1 -Disable`.
+
+| Option | Effect |
+|---|---|
+| `-Disable` | Turns BepInEx off, for example before playing online: renames `winhttp.dll` in the game folder |
+| `-Enable` | Turns BepInEx back on. Installing or updating also does |
+| `-Uninstall` | Removes the plugin. BepInEx and the plugin's settings stay |
+| `-GameDir <folder>` | The Jibbers folder, if Steam doesn't know it (or set `JIBBERS_DIR`) |
+| `-Zip <file>` | Installs from a downloaded release zip instead of the latest release |
+
+### Linux and Steam Deck
+
+Jibbers runs there through Proton. Close the game, then run this in a terminal (on Steam Deck, in Desktop Mode):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/install.sh | bash
+```
+
+[`install.sh`](install.sh) does what `install.ps1` does. It installs the same Windows build of BepInEx, because the game is the Windows build. It looks for Steam in its usual folders, including the Flatpak and Snap ones.
+
+Proton loads BepInEx only with a launch option. Set it once: in Steam, right-click Jibbers > Properties > General > Launch Options, and enter:
+
+```
+WINEDLLOVERRIDES="winhttp=n,b" %command%
+```
+
+The options are `--disable`, `--enable`, `--uninstall`, `--game-dir <folder>` and `--zip <file>`, with the same effects as on Windows. Pass them after `bash -s --`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/install.sh | bash -s -- --disable
+```
+
+### By hand
+
+1. Install BepInEx 6.0.0-be.793, Unity IL2CPP, win-x64, into the Jibbers folder (`steamapps\common\Jibbers`). On Linux, also set the launch option above.
+2. Start the game once so BepInEx generates `BepInEx\interop`, then close it.
+3. In `BepInEx\config\BepInEx.cfg`, set `[Logging] UnityLogListening = false`.
+4. Extract `JibbersSplitscreen.zip` from the latest release into the Jibbers folder.
 
 ## Play
 
@@ -62,7 +115,18 @@ mod\build.ps1             # build and install (close the game first: it locks th
 mod\build.ps1 -NoInstall  # build only, to mod\bin\JibbersSplitscreen.dll
 ```
 
-The scripts find the game in Steam's default library. Set `JIBBERS_DIR` if it's elsewhere, and `CSC` to use a specific compiler. The compiler references every managed assembly in the game's `dotnet`, `BepInEx\core` and `BepInEx\interop` folders. `tools\env.ps1` lists them in `obj\refs.rsp`. Those assemblies come from your own copy of the game and are not in this repository.
+The build scripts find the game in Steam's default library. Set `JIBBERS_DIR` if it's elsewhere, and `CSC` to use a specific compiler. The compiler references every managed assembly in the game's `dotnet`, `BepInEx\core` and `BepInEx\interop` folders. `tools\env.ps1` lists them in `obj\refs.rsp`. Those assemblies come from your own copy of the game and are not in this repository.
+
+### Releases
+
+GitHub can't build the plugin, because it compiles against the game's own assemblies. Releases are built on a PC that has the game:
+
+```powershell
+mod\release.ps1           # build and pack mod\bin\JibbersSplitscreen.zip
+mod\release.ps1 -Publish  # also publish it as GitHub release v<Version> (needs gh, and every commit pushed)
+```
+
+The version and the game build come from `Version` and `GameBuild` in `mod/src/Plugin.cs`. Raise `Version` before each release. The zip holds `BepInEx\plugins\JibbersSplitscreen\` with the DLL, this README, the license, and `release.json`. `install.ps1` reads that file to warn when the player's game build differs.
 
 **Game updates** change the obfuscated member names the mod uses. Where it can, the mod finds members by signature, and it logs a warning when it can't. See `docs/NOTES.md` for each name and how it was found.
 
@@ -71,7 +135,9 @@ The scripts find the game in Steam's default library. Set `JIBBERS_DIR` if it's 
 | Path | What |
 |---|---|
 | `mod/src/` | The plugin. `Plugin.cs` is the entry point, `Session.cs` runs a splitscreen game, `Mode.cs` adds the menu button; see the file headers |
+| `install.ps1`, `install.sh` | The players' installers for Windows, and for Linux and Steam Deck: BepInEx, its setting and the latest release (see Install) |
 | `mod/build.ps1` | Builds and installs the plugin |
+| `mod/release.ps1` | Packs a release zip and publishes it on GitHub |
 | `probe/` | SplitProbe, a dev plugin that runs C# snippets inside the running game; used for every investigation and test (see `probe/README.md`) |
 | `tools/env.ps1` | Game path, compiler and reference list, shared by the scripts |
 | `docs/NOTES.md` | Development notes: how the game works inside, what was tried, test results, and things that crash the game |
