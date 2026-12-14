@@ -323,7 +323,7 @@ namespace JibbersSplitscreen
             if (!Session.IsActive) return;
             try
             {
-                var c = __instance.yrc?.TryCast<RectTransform>();
+                var c = MarkerContainer(__instance)?.TryCast<RectTransform>();
                 if (c == null) return;
                 var centre = (Vector3)c.TransformPoint(c.rect.center);
                 var shift = new Vector3(Screen.width / 2f - centre.x, Screen.height / 2f - centre.y, 0);
@@ -338,9 +338,14 @@ namespace JibbersSplitscreen
         public static void AfterHover(RagdollSpawner __instance, bool __state)
         {
             if (!__state) return;
-            try { var c = __instance.yrc; if (c != null) c.position = hoverKeep; }
+            try { var c = MarkerContainer(__instance); if (c != null) c.position = hoverKeep; }
             catch (Exception e) { if (!hoverWarned) { hoverWarned = true; Plugin.L.LogWarning("spawn hover: " + e.Message); } }
         }
+
+        // The spawner's marker container (yrc in build 27195833). In its own method, so a game update that renames it
+        // throws in the hover patches' try, and the game's own spawn selection still runs (tools\Names.cs).
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        static Transform MarkerContainer(RagdollSpawner spawner) => spawner.yrc;
 
         static Vector3 hoverKeep;
         static bool hoverWarned;

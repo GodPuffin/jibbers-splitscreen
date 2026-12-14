@@ -5,7 +5,8 @@
 # the game build it was made for and the BepInEx it was tested with), so it can also be extracted into the game folder.
 #   release.ps1           -> build and pack mod\bin\JibbersSplitscreen.zip
 #   release.ps1 -Publish  -> also create GitHub release v<Version> with the zip (needs gh, signed in, and every commit pushed)
-# The version and game build come from Plugin.Version and Plugin.GameBuild in src\Plugin.cs.
+# The version and game build come from Plugin.Version and Plugin.GameBuild in src\Plugin.cs. A build that fails the
+# game-update check (tools\names.ps1 -Check: a game update could break the base game through it) isn't packed.
 param([switch]$Publish)
 $ErrorActionPreference = "Stop"
 $Root = Split-Path $PSScriptRoot -Parent
@@ -31,6 +32,11 @@ if ($Publish) {
 }
 
 & (Join-Path $PSScriptRoot "build.ps1") -NoInstall | Out-Host
+# A release must pass the game-update check: no game update may break the base game through it (tools\Names.cs).
+if (-not (Get-Command dotnet -ErrorAction SilentlyContinue)) { throw "the release's game-update check needs a .NET runtime (6 or later) on the PATH, as dotnet" }
+$global:LASTEXITCODE = 0
+& (Join-Path $Root "tools\names.ps1") -Check | Out-Host
+if ($LASTEXITCODE -ne 0) { throw "the game-update check failed (see above); fix it before releasing" }
 
 $stage = Join-Path $Root "obj\release"
 if (Test-Path $stage) { Remove-Item $stage -Recurse -Force }

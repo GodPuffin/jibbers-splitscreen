@@ -38,6 +38,8 @@ under their own source name.
 | `kickwatch` | Per-step velocity changes of each rider, with what else changed (respawns, contacts, forces) |
 | `clothwatch` | Each cloth simulation's motion relative to its rider, per frame |
 | `scenes` | Logs which Unity scenes are loaded whenever that changes |
+| `updatenotice` | Shows the mod's game update notice as if the game were another build |
+| `keepguards` | Runs the game's outfit methods on player 2 with player 1's outfit, to check the mod's outfit guards |
 
 Many snippets are one-off investigations kept as a record. `docs/NOTES.md` says which ones found what, and which crashed
 the game.

@@ -10,10 +10,13 @@
 //
 // The game's character change reaches every rider's handler, as that event can't be wrapped per rider
 // (Refs.HasUnpatchableParameter), so a prefix on the look setter (evw) keeps a joined rider in that player's own
-// character when player 1 changes theirs.
+// character when player 1 changes theirs. That prefix takes the character as Il2CppSystem.Object and checks it against
+// the look setter's parameter type, and the character's fields are read in helpers, so that a game update renaming ee
+// can't break it (tools\Names.cs).
 using System;
 using System.Collections.Generic;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Il2CppInterop.Runtime;
 using UnityEngine;
 
@@ -27,6 +30,8 @@ namespace JibbersSplitscreen
         static readonly object[] playing = new object[RiderStatics.Max];
 
         static MethodInfo change, setLook;
+        // The character type (ee in build 27195833): the look setter's first parameter's.
+        static Type characterType;
         static PropertyInfo running;
         static bool resolved, guarded, keptLogged;
 
@@ -46,6 +51,7 @@ namespace JibbersSplitscreen
             // the body shape setter, so it's found by name.
             var named = typeof(BaseRagdollController).GetMethod("evw", BindingFlags.Instance | BindingFlags.Public, null, new[] { typeof(ee), typeof(bool) }, null);
             setLook = named != null && named.ReturnType == typeof(void) ? named : null;
+            characterType = setLook?.GetParameters()[0].ParameterType;
             if (change == null) Plugin.L.LogWarning($"can't find the game's character change on this game build{(setLook != null ? "; joined players' characters are put on without it" : "; joined players keep player 1's character")}");
             if (setLook == null) Plugin.L.LogWarning("can't find the game's character look setter on this game build; player 1 changing character changes everyone's");
             return change != null || setLook != null;
@@ -129,13 +135,14 @@ namespace JibbersSplitscreen
         }
 
         // Prefix of the look setter: a joined rider's look stays that player's character.
-        public static void KeepCharacter(BaseRagdollController __instance, ref ee __0)
+        public static void KeepCharacter(BaseRagdollController __instance, ref Il2CppSystem.Object __0)
         {
             try
             {
                 if (!Session.IsActive || __instance == null || __0 == null) return;
                 int k = Gear.RiderOf(__instance);
-                if (k < 1 || !Session.Has(k) || !(playing[k] is ee mine) || Same(__0, mine)) return;
+                if (k < 1 || !Session.Has(k) || !(playing[k] is Il2CppSystem.Object mine)) return;
+                if (characterType == null || !characterType.IsInstanceOfType(mine) || Same(__0, mine)) return;
                 if (!keptLogged) { keptLogged = true; Plugin.L.LogInfo($"player {k + 1} keeps their own character when the game changes player 1's (logged once)"); }
                 __0 = mine;
             }
@@ -176,8 +183,8 @@ namespace JibbersSplitscreen
         {
             try
             {
-                var c = character as ee;
-                if (c != null && !string.IsNullOrEmpty(c.wia)) return c.wia;
+                var name = ReadName(character);
+                if (!string.IsNullOrEmpty(name)) return name;
             }
             catch { }
             return "Character";
@@ -185,8 +192,13 @@ namespace JibbersSplitscreen
 
         static string IdOf(object character)
         {
-            try { return (character as ee)?.whz; } catch { return null; }
+            try { return ReadId(character); } catch { return null; }
         }
+
+        // The character's name and id fields (wia, whz in build 27195833). Each in its own method, so a game update that
+        // renames them throws in the try of the caller, not in the look setter's prefix.
+        [MethodImpl(MethodImplOptions.NoInlining)] static string ReadName(object character) => (character as ee)?.wia;
+        [MethodImpl(MethodImplOptions.NoInlining)] static string ReadId(object character) => (character as ee)?.whz;
 
         // Riders hold copies of the saved characters, so characters are the same when their ids are.
         internal static bool Same(object a, object b)

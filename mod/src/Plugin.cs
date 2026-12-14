@@ -7,8 +7,10 @@
 // Il2CppInterop's class injection crashes on this Unity build (see docs/NOTES.md), so the plugin defines no IL2CPP classes:
 // everything runs from Harmony patches on game methods.
 //
-// Each game update renames the obfuscated code. At load the plugin reads the game's build from Steam's app manifest and
-// warns when it isn't the build the mod was written for (GameBuild).
+// Each game update renames the obfuscated code. At load the plugin reads the game's build from Steam's app manifest and,
+// when it isn't the build the mod was written for (GameBuild), warns in the log and on the main menu (UpdateNotice).
+// A renamed member must never break the base game, only parts of splitscreen: no patch, class setup or Load names an
+// obfuscated member outside a try (tools\names.ps1 checks this after each build), and each part installs on its own.
 using System;
 using System.IO;
 using System.Text.RegularExpressions;
@@ -25,7 +27,7 @@ namespace JibbersSplitscreen
     public class Plugin : BasePlugin
     {
         public const string Guid = "jibbers.splitscreen";
-        public const string Version = "0.2.0";
+        public const string Version = "0.3.0";
         // The Steam build of Jibbers whose obfuscated names this mod uses (docs/NOTES.md).
         public const string GameBuild = "27195833";
 
@@ -40,6 +42,7 @@ namespace JibbersSplitscreen
         internal static ConfigEntry<float> SpawnSpacing;
         internal static ConfigEntry<int> PowderWindow;
         internal static ConfigEntry<bool> TraceJoin;
+        internal static ConfigEntry<bool> ShowUpdateNotice;
 
         public override void Load()
         {
@@ -64,13 +67,17 @@ namespace JibbersSplitscreen
                 new AcceptableValueRange<int>(16, 128)));
             TraceJoin = Config.Bind("Debug", "TraceJoin", false,
                 "Log where player 1's rider is, frame by frame, while a player joins or leaves.");
-            CheckGameBuild();
+            ShowUpdateNotice = Config.Bind("Display", "UpdateNotice", true,
+                "When the game has updated since this version of the mod was made, say so on the main menu (parts of splitscreen may not work until the mod is updated).");
+            var otherBuild = CheckGameBuild();
+            if (otherBuild != null && ShowUpdateNotice.Value) UpdateNotice.Install(otherBuild);
             Hooks.Install();
             Log.LogInfo($"Jibbers Splitscreen {Version} loaded. Pick PLAY > SPLITSCREEN, then press a button on a gamepad to join.");
         }
 
         // Steam keeps the installed build in steamapps\appmanifest_4314170.acf, two folders above the game's own.
-        static void CheckGameBuild()
+        // Returns the build when it isn't GameBuild, else null (also when it can't tell).
+        static string CheckGameBuild()
         {
             try
             {
@@ -78,33 +85,54 @@ namespace JibbersSplitscreen
                 if (!File.Exists(manifest))
                 {
                     L.LogInfo($"can't find Steam's app manifest ({manifest}), so can't tell whether this is game build {GameBuild}, the one this mod was written for");
-                    return;
+                    return null;
                 }
                 var m = Regex.Match(File.ReadAllText(manifest), @"""buildid""\s+""(\d+)""");
-                if (!m.Success) { L.LogInfo($"Steam's app manifest has no build id, so can't tell whether this is game build {GameBuild}"); return; }
+                if (!m.Success) { L.LogInfo($"Steam's app manifest has no build id, so can't tell whether this is game build {GameBuild}"); return null; }
                 var build = m.Groups[1].Value;
-                if (build == GameBuild) L.LogInfo($"game build {build}, the one this mod was written for");
-                else L.LogWarning($"this is game build {build}, but this mod was written for build {GameBuild}. Each game update renames its code, "
+                if (build == GameBuild) { L.LogInfo($"game build {build}, the one this mod was written for"); return null; }
+                L.LogWarning($"this is game build {build}, but this mod was written for build {GameBuild}. Each game update renames its code, "
                     + "so parts of splitscreen may not work: the warnings below say which. docs/NOTES.md says how the mod finds what it needs.");
+                return build;
             }
-            catch (Exception e) { L.LogInfo("couldn't read the game's build from Steam: " + e.Message); }
+            catch (Exception e) { L.LogInfo("couldn't read the game's build from Steam: " + e.Message); return null; }
         }
     }
 
     internal static class Hooks
     {
+        // Each part on its own, so one that fails on a game build (an update renamed what it needs) leaves the others.
         internal static void Install()
         {
-            Postfix(typeof(UnityEngine.EventSystems.EventSystem), "Update", nameof(OnFrame));
+            Step("the per-frame hook", () => Postfix(typeof(UnityEngine.EventSystems.EventSystem), "Update", nameof(OnFrame)));
+            Step("the physics hooks", InstallPhysics);
+            Step("the outfit hooks", InstallGear);
+            Step("the input players", InstallInputPlayers);
+            Step("the rider reset", InstallRiderReset);
+            Step("spawn selection", Drones.InstallHover);
+            Step("shared friction", SharedFriction.Install);
+            Step("shared props", SharedProps.Install);
+            Step("shared snow", SharedSnow.Install);
+            Step("shared audio", SharedAudio.Install);
+            Step("lifts", Lifts.Install);
+            Step("lights", Lights.Install);
+            Step("prompts", Prompts.Install);
+            Step("rumble", Rumbles.Install);
+        }
+
+        static void Step(string what, Action install)
+        {
+            try { install(); }
+            catch (Exception e) { Plugin.L.LogWarning($"couldn't set up {what} on this game build: {e.Message}"); }
+        }
+
+        static void InstallPhysics()
+        {
             // A finalizer, not a postfix: game code that throws during a rebuild (in its rebuilt-scene handlers) would
             // otherwise skip the restore that puts the other riders back.
             var lateUpdate = AccessTools.Method(typeof(Mujoco.MjScene), "LateUpdate");
             if (lateUpdate == null) Plugin.L.LogError("can't find MjScene.LateUpdate; the mod can't work on this game build");
             else Plugin.Patcher.Patch(lateUpdate, finalizer: new HarmonyMethod(typeof(Hooks), nameof(OnPhysicsLateUpdate)));
-            var gearApply = AccessTools.Method(typeof(GearSpawner), "Apply");
-            if (gearApply == null) Plugin.L.LogError("can't find GearSpawner.Apply; joined players won't be dressed");
-            else Plugin.Patcher.Patch(gearApply, prefix: new HarmonyMethod(typeof(Hooks), nameof(BeforeGearApply)),
-                postfix: new HarmonyMethod(typeof(Hooks), nameof(OnGearApply)));
             var fixedUpdate = AccessTools.Method(typeof(Mujoco.MjScene), "FixedUpdate");
             if (fixedUpdate == null) Plugin.L.LogError("can't find MjScene.FixedUpdate; riders won't be protected from each other's respawns");
             else Plugin.Patcher.Patch(fixedUpdate, prefix: new HarmonyMethod(typeof(Hooks), nameof(BeforeFixedUpdate)),
@@ -113,20 +141,22 @@ namespace JibbersSplitscreen
             if (report == null) Plugin.L.LogWarning("can't find MjScene.ReportPhysicsException; when one rider's physics blows up, every rider will respawn");
             else Plugin.Patcher.Patch(report, prefix: new HarmonyMethod(typeof(Hooks), nameof(BeforePhysicsCheck)),
                 postfix: new HarmonyMethod(typeof(Hooks), nameof(AfterPhysicsCheck)));
-            // Rewired's players come from its data when its InputManager wakes up, which is after plugins load.
+        }
+
+        static void InstallGear()
+        {
+            var gearApply = AccessTools.Method(typeof(GearSpawner), "Apply");
+            if (gearApply == null) Plugin.L.LogError("can't find GearSpawner.Apply; joined players won't be dressed");
+            else Plugin.Patcher.Patch(gearApply, prefix: new HarmonyMethod(typeof(Hooks), nameof(BeforeGearApply)),
+                postfix: new HarmonyMethod(typeof(Hooks), nameof(OnGearApply)));
+        }
+
+        // Rewired's players come from its data when its InputManager wakes up, which is after plugins load.
+        static void InstallInputPlayers()
+        {
             var awake = AccessTools.Method(typeof(Rewired.InputManager_Base), "Awake");
             if (awake == null) Plugin.L.LogWarning("can't find Rewired's InputManager.Awake; splitscreen is limited to the game's 3 input players");
             else Plugin.Patcher.Patch(awake, prefix: new HarmonyMethod(typeof(Hooks), nameof(BeforeRewiredAwake)));
-            InstallRiderReset();
-            Drones.InstallHover();
-            SharedFriction.Install();
-            SharedProps.Install();
-            SharedSnow.Install();
-            SharedAudio.Install();
-            Lifts.Install();
-            Lights.Install();
-            Prompts.Install();
-            Rumbles.Install();
         }
 
         // RagdollController's reset (fek in build 27195833), which a respawn runs to wipe MuJoCo's state and pose that
@@ -259,7 +289,8 @@ namespace JibbersSplitscreen
             catch (Exception e) { if (errors++ < 20) Plugin.L.LogError("after physics check: " + e); }
         }
 
-        public static void BeforeGearApply(GearSpawner __instance, ref hv outfit)
+        // The outfit is typed by its base class: its own type is obfuscated, so a game update renames it (tools\Names.cs).
+        public static void BeforeGearApply(GearSpawner __instance, ref Il2CppSystem.Object outfit)
         {
             try { Gear.BeforeApply(__instance, ref outfit); }
             catch (Exception e) { Plugin.L.LogError("gear hook: " + e); }
@@ -279,7 +310,10 @@ namespace JibbersSplitscreen
             catch (Exception e)
             {
                 if (errors++ < 20) Plugin.L.LogError($"{what}: {e}");
-                Session.End($"error in {what}");
+                // Ending the session can fail too (on a game build that renamed what it uses); that mustn't leave this
+                // hook, which runs in every game.
+                try { Session.End($"error in {what}"); }
+                catch (Exception e2) { if (errors < 20) Plugin.L.LogError($"ending the session after an error in {what}: {e2}"); }
                 // Don't start over and over on an error that comes back.
                 if (errors >= 5) Mode.Off("too many errors (see the log above)");
             }

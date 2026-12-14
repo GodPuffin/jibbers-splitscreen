@@ -105,6 +105,7 @@ Settings are in `BepInEx\config\jibbers.splitscreen.cfg`:
 | `SpawnSpacing` | 2.5 | Metres between joining players, and how far overlapping riders are pushed apart |
 | `PowderWindow` | 64 | Width, in cells of 16 m, of the area where skis leave tracks in powder (16-128; the game's is 16). It follows the players and covers them all while they are within 16 m × this − 64 m of each other: 960 m at 64 |
 | `TraceJoin` | false | Logs player 1's position frame by frame during a join or leave |
+| `UpdateNotice` | true | When the game has updated since this version of the mod was made, says so on the main menu |
 
 ## Build
 
@@ -128,7 +129,7 @@ mod\release.ps1 -Publish  # also publish it as GitHub release v<Version> (needs 
 
 The version and the game build come from `Version` and `GameBuild` in `mod/src/Plugin.cs`. Raise `Version` before each release. The zip holds `BepInEx\plugins\JibbersSplitscreen\` with the DLL, this README, the license, and `release.json`. `install.ps1` reads that file to warn when the player's game build differs.
 
-**Game updates** change the obfuscated member names the mod uses. Where it can, the mod finds members by signature, and it logs a warning when it can't. See `docs/NOTES.md` for each name and how it was found.
+**Game updates** change the obfuscated member names the mod uses. Where it can, the mod finds members by signature, and it logs a warning when it can't. The others are compiled in: `tools\names.ps1` lists them and where each is used. A renamed one may break part of splitscreen but never the game itself, so no Harmony patch, class setup or `Plugin.Load` may use one outside a `try`. The build checks this with `tools\names.ps1 -Check`, which needs a .NET runtime (6 or later) as `dotnet`, and `release.ps1` refuses to pack a build that fails it. See `docs/NOTES.md` for each name and how it was found, and for what to do after a game update.
 
 ## Repository layout
 
@@ -140,13 +141,14 @@ The version and the game build come from `Version` and `GameBuild` in `mod/src/P
 | `mod/release.ps1` | Packs a release zip and publishes it on GitHub |
 | `probe/` | SplitProbe, a dev plugin that runs C# snippets inside the running game; used for every investigation and test (see `probe/README.md`) |
 | `tools/env.ps1` | Game path, compiler and reference list, shared by the scripts |
+| `tools/names.ps1`, `tools/Names.cs` | Lists the game's obfuscated names compiled into the plugin, and checks that a game update can't break the game through them |
 | `docs/NOTES.md` | Development notes: how the game works inside, what was tried, test results, and things that crash the game |
 | `docs/LOADER-PORT.md` | What porting the mod to JibbersModLoader's SDK would take, and why not now |
 
 ## Status and limits
 
 Made for Jibbers build 27195833. Known limits:
-- It is written for that build. Game updates rename the code the mod uses: the log warns at load when the build differs, and parts may stop working until the mod is rebuilt and checked.
+- It is written for that build. Game updates rename the code the mod uses: the main menu and the log say so when the build differs, and parts of splitscreen may stop working until the mod is rebuilt and checked. It's made so that an update breaks only parts of splitscreen, not the game itself (see Build).
 - The pause menu, phone and spawn-point UI stay player 1's.
 - A contact between two riders reaches only one rider's friction pass in that step.
 - Each kind of lift has a small pool of seats, which the players share equally. With more players than a kind has seats, someone gets none.
