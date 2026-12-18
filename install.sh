@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
-# Installs Jibbers Splitscreen on Linux and Steam Deck, where Jibbers (a Windows game) runs through Proton. It does what
-# install.ps1 does on Windows: finds the game through Steam, installs BepInEx 6.0.0-be.793 (the Windows IL2CPP build,
-# because the game is the Windows build) if it's missing, checked against the SHA-256 of the build the mod was tested
-# with, sets UnityLogListening = false in BepInEx.cfg (with it on, BepInEx crashes at startup; see docs/NOTES.md), and
-# copies the plugin from the latest GitHub release into BepInEx/plugins. Proton loads BepInEx's winhttp.dll only with
-# the Steam launch option this prints at the end.
+# Installs Jibbers Splitscreen on Linux and Steam Deck, for the Windows version of Jibbers running through Proton. It
+# does what install.ps1 does on Windows: finds the game through Steam, installs BepInEx 6.0.0-be.793 (the Windows IL2CPP
+# build, because the game is the Windows build) if it's missing, checked against the SHA-256 of the build the mod was
+# tested with, sets UnityLogListening = false in BepInEx.cfg (with it on, BepInEx crashes at startup; see
+# docs/NOTES.md), and copies the plugin from the latest GitHub release into BepInEx/plugins. Proton loads BepInEx's
+# winhttp.dll only with the Steam launch option this prints at the end.
+# Jibbers also has a native Linux version, which Steam installs unless the game is set to run through Proton. The mod
+# is made for the Windows version, so when this finds the Linux one it stops and says how to switch.
 #
 # Run it straight from GitHub:
 #   curl -fsSL https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/install.sh | bash
@@ -28,6 +30,7 @@ BEPINEX_VERSION=6.0.0-be.793
 BEPINEX_URL='https://builds.bepinex.dev/projects/bepinex_be/793/BepInEx-Unity.IL2CPP-win-x64-6.0.0-be.793%2Bdbc82f0.zip'
 BEPINEX_SHA256=5b63d7d0e92a2448ccd13b738ff95ff1cc1026c6d718555d4df8e6c824953ac4
 LAUNCH_OPTION='WINEDLLOVERRIDES="winhttp=n,b" %command%'
+ONE_LINER="curl -fsSL https://raw.githubusercontent.com/$REPO/main/install.sh | bash"
 TMP=""
 
 say() { printf '%s\n' "$*"; }
@@ -55,9 +58,27 @@ steam_libraries() {
     done | awk '!seen[$0]++'
 }
 
+# A folder holding the native Linux version of the game: Unity's Linux player (UnityPlayer.so, GameAssembly.so or an
+# .x86_64 program) and no Jibbers.exe.
+linux_build() {
+    if [ -f "$1/Jibbers.exe" ]; then return 1; fi
+    [ -f "$1/UnityPlayer.so" ] || [ -f "$1/GameAssembly.so" ] || compgen -G "$1/*.x86_64" >/dev/null
+}
+
+fail_linux_build() {
+    fail "Steam installed the Linux version of Jibbers (in $1), and this mod needs the Windows version, run through" \
+        "Proton. In Steam, right-click Jibbers > Properties > Compatibility, turn on \"Force the use of a specific Steam" \
+        "Play compatibility tool\" and pick Proton Experimental. Steam then downloads the Windows version; when it has" \
+        "finished, run this again."
+}
+
 find_game() {
-    local dir="${1:-${JIBBERS_DIR:-}}" lib name acf found candidate
+    local dir="${1:-${JIBBERS_DIR:-}}" lib name acf found candidate linux=""
     if [ -n "$dir" ]; then
+        if [ "$dir" != / ]; then dir=${dir%/}; fi
+        # Steam's steamapps/common folder instead of the game's own.
+        if [ ! -f "$dir/Jibbers.exe" ] && ! linux_build "$dir" && [ -d "$dir/Jibbers" ]; then dir="$dir/Jibbers"; fi
+        if linux_build "$dir"; then fail_linux_build "$dir"; fi
         if [ ! -f "$dir/Jibbers.exe" ]; then fail "there's no Jibbers.exe in $dir. Give --game-dir the folder that holds Jibbers.exe."; fi
         (cd "$dir" && pwd)
         return 0
@@ -71,8 +92,11 @@ find_game() {
         fi
         candidate="$lib/steamapps/common/$name"
         if [ -f "$candidate/Jibbers.exe" ]; then printf '%s\n' "$candidate"; return 0; fi
+        if [ -z "$linux" ] && linux_build "$candidate"; then linux=$candidate; fi
     done < <(steam_libraries)
-    fail "couldn't find Jibbers in any Steam library. Run this again with --game-dir and the folder that holds Jibbers.exe."
+    if [ -n "$linux" ]; then fail_linux_build "$linux"; fi
+    fail "couldn't find Jibbers in any Steam library. Run this again with the folder that holds Jibbers.exe:"$'\n' \
+        "   $ONE_LINER -s -- --game-dir \"/path/to/Jibbers\""
 }
 
 # The Steam build of the game, from the app manifest two folders above the game's own; empty when it isn't there.

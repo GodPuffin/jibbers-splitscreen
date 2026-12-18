@@ -1392,3 +1392,26 @@ The user played with two gamepads: each pad rumbled for its own rider (`Rumbles.
 - The game was started once and closed.
 - `obj\names` holds the compiled check (ignored by git). The session's scratchpad holds a copy of the game's .NET 6 runtime for the HarmonyX test, outside the repository.
 - `BepInEx\probe\out` has the new probes' outputs and two screenshots in `shot.png` (the last is the splitscreen game).
+
+## Steam Deck: Steam installs the Linux version (session 12, cloud; no game here)
+
+**Report (2026-12-17):** on a Steam Deck the one-liner said "couldn't find Jibbers in any Steam library", though Jibbers was installed and played (23 hours) from `~/.local/share/Steam`. The user then put `--game-dir …/steamapps/common/` after `bash` instead of after `bash -s --`, and bash refused the option.
+
+**Cause:** Jibbers has a native Linux version. Steam's store data (`appdetails` for 4314170) lists windows, mac and linux, with Linux requirements of Ubuntu 22.04 or newer. Steam installs the Linux version on Linux unless the game is set to a Proton tool, so the folder has no `Jibbers.exe`, which is what both installers look for. Everything so far (BepInEx's Windows build, the `winhttp.dll` launch option, the plugin) assumes the Windows version under Proton.
+
+**What changed in `install.sh`:**
+- `linux_build` recognises a folder with Unity's Linux player (`UnityPlayer.so`, `GameAssembly.so` or a `*.x86_64`) and no `Jibbers.exe`. Found that way, through Steam or `--game-dir`, the script stops and says how to switch: Properties > Compatibility > "Force the use of a specific Steam Play compatibility tool" > Proton Experimental, wait for the download, run it again.
+- `--game-dir` pointing at `steamapps/common` goes on into its `Jibbers` folder, and a trailing `/` is dropped.
+- "couldn't find Jibbers" now prints the whole command with `bash -s -- --game-dir`.
+- README: the Linux section starts with the Proton step, and says settings and local saves may live in different places for the two versions.
+
+**Tests (this container, bash 5, fake `HOME`s with a Steam folder, the `~/.steam/steam` symlink and an "sd card" library with a space):**
+- Linux build through the manifest, on the SD card library, through `--game-dir …/common/` and piped into `bash -s --`: each gave the Proton message and exit 1.
+- The Windows build (with a stale `UnityPlayer.so` beside `Jibbers.exe`): found automatically and through `--game-dir …/common/`; `--uninstall`, `--disable` and piped `--enable` ran as before.
+- No game: the new not-found message with the full command. A folder without the game: the old "there's no Jibbers.exe" message.
+- A test whose own command line holds "Jibbers.exe" makes `pgrep -f` report the game as running. Run such tests from a script file.
+
+**Not known yet:**
+- Whether the Windows version runs under Proton, and whether BepInEx and the mod do. Nobody has tried. The Deck user is the first.
+- Where the Linux version keeps settings and progress, and whether Steam Cloud carries them to the Windows version. Unity's Linux convention would be `~/.config/unity3d/Off-Balance Interactive/Jibbers`; under Proton, `steamapps/compatdata/4314170/pfx/drive_c/users/steamuser/AppData/LocalLow/Off-Balance Interactive/Jibbers`.
+- A native Linux port (BepInEx's linux-x64 IL2CPP build with `run_bepinex.sh`) is untried. It would need the Linux version's code checked for the same obfuscated names and signatures the mod uses.

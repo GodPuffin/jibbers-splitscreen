@@ -55,13 +55,18 @@ A downloaded copy also works: `powershell -ExecutionPolicy Bypass -File install.
 
 ### Linux and Steam Deck
 
-Jibbers runs there through Proton. Close the game, then run this in a terminal (on Steam Deck, in Desktop Mode):
+The mod needs the Windows version of Jibbers, run through Proton. Jibbers also has a Linux version, and Steam installs that one unless you tell it otherwise, so first:
 
-```bash
-curl -fsSL https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/install.sh | bash
-```
+1. In Steam, right-click Jibbers > Properties > Compatibility, turn on "Force the use of a specific Steam Play compatibility tool" and pick Proton Experimental. Steam downloads the Windows version; wait until it has finished.
 
-[`install.sh`](install.sh) does what `install.ps1` does. It installs the same Windows build of BepInEx, because the game is the Windows build. It looks for Steam in its usual folders, including the Flatpak and Snap ones.
+   The two versions may keep settings and local saves in different places: Unity's Linux games use `~/.config/unity3d`, and the Windows version under Proton uses its own prefix in `steamapps/compatdata/4314170`. What Steam Cloud syncs follows you either way.
+1. Close the game, then run this in a terminal (on Steam Deck, in Desktop Mode):
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/GodPuffin/jibbers-splitscreen/main/install.sh | bash
+   ```
+
+[`install.sh`](install.sh) does what `install.ps1` does. It installs the same Windows build of BepInEx, because the game is the Windows build. It looks for Steam in its usual folders, including the Flatpak and Snap ones. If it finds the Linux version, it stops and says how to switch.
 
 Proton loads BepInEx only with a launch option. Set it once: in Steam, right-click Jibbers > Properties > General > Launch Options, and enter:
 
